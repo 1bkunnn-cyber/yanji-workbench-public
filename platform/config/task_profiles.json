@@ -1,0 +1,170 @@
+{
+  "builtin_fields": [
+    {
+      "id": "builtin_material",
+      "key": "material",
+      "scope": "builtin",
+      "label": "材料 / 牌号",
+      "value_type": "multi_select",
+      "group_name": "material_process",
+      "options": ["预涂钢板", "不锈钢", "金属板", "涂层钢板", "ABS", "HIPS", "柔性PVC", "铝型材", "微晶玻璃", "透光PC", "待核实"],
+      "unit_options": []
+    },
+    {
+      "id": "builtin_process",
+      "key": "process",
+      "scope": "builtin",
+      "label": "加工与表面工艺",
+      "value_type": "multi_select",
+      "group_name": "material_process",
+      "options": ["注塑成型", "挤出成型", "喷涂", "拉丝", "覆膜", "丝印", "镀膜", "倒角", "压花", "待核实"],
+      "unit_options": []
+    },
+    {
+      "id": "builtin_appearance",
+      "key": "appearance",
+      "scope": "builtin",
+      "label": "色彩与表面质感",
+      "value_type": "text",
+      "group_name": "material_process",
+      "options": ["哑光", "高光", "拉丝纹理", "透明", "半透", "缎面", "待核实"],
+      "unit_options": []
+    },
+    {
+      "id": "builtin_param",
+      "key": "param",
+      "scope": "builtin",
+      "label": "关键尺寸 / 工艺参数",
+      "value_type": "number_unit",
+      "group_name": "params",
+      "options": ["壁厚", "装配间隙", "R角", "拔模斜度", "耐温", "表面粗糙度", "DFM风险"],
+      "unit_options": ["mm", "μm", "°", "℃", "%", "MPa", "无"]
+    },
+    {
+      "id": "builtin_semantics",
+      "key": "semantics",
+      "scope": "builtin",
+      "label": "意象与感性原词",
+      "value_type": "multi_select",
+      "group_name": "kansei",
+      "options": ["精致", "简洁", "科技感", "温暖", "克制", "自然", "高端感", "协调", "艺术感"],
+      "unit_options": []
+    },
+    {
+      "id": "builtin_explanation",
+      "key": "explanation",
+      "scope": "builtin",
+      "label": "设计意图 / 体验讲解",
+      "value_type": "textarea",
+      "group_name": "kansei",
+      "options": [],
+      "unit_options": []
+    },
+    {
+      "id": "builtin_target_group",
+      "key": "target_group",
+      "scope": "builtin",
+      "label": "面向人群 / 使用场景",
+      "value_type": "text",
+      "group_name": "kansei",
+      "options": ["品质中产家庭", "年轻极简厨房", "嵌入式家装场景", "卖场展示", "量产通用"],
+      "unit_options": []
+    },
+    {
+      "id": "builtin_requirement_summary",
+      "key": "requirement_summary",
+      "scope": "builtin",
+      "label": "输入要求 / 评审结论",
+      "value_type": "textarea",
+      "group_name": "requirement",
+      "options": [],
+      "unit_options": []
+    },
+    {
+      "id": "builtin_view",
+      "key": "view",
+      "scope": "builtin",
+      "label": "冰箱视角（冰箱专用）",
+      "value_type": "select",
+      "group_name": "fridge_view",
+      "options": ["正视", "侧视", "斜侧45°", "局部特写", "内部展开"],
+      "unit_options": []
+    },
+    {
+      "id": "builtin_door_state",
+      "key": "door_state",
+      "scope": "builtin",
+      "label": "门体状态（冰箱专用）",
+      "value_type": "select",
+      "group_name": "fridge_view",
+      "options": ["关门", "单门开", "全开门", "抽屉拉开"],
+      "unit_options": []
+    }
+  ],
+  "profiles": {
+    "generic_neutral": {
+      "label": "通用专业资源工作台",
+      "actions": ["material_process", "params", "design_intent", "kansei", "requirement", "review_finding"],
+      "panel_ids": ["panel_objects", "panel_evidence", "panel_records"],
+      "field_keys": ["material", "process", "appearance", "param", "semantics", "explanation", "target_group", "requirement_summary"],
+      "allowed_record_kinds": ["property", "design_intent", "expert_judgement", "user_feedback", "requirement", "review_finding"],
+      "uses_fridge_preset": false
+    },
+    "design_input": {
+      "label": "设计输入与任务书",
+      "actions": ["requirement", "design_intent", "material_process", "params", "review_finding"],
+      "panel_ids": ["panel_objects", "panel_evidence", "panel_records"],
+      "field_keys": ["requirement_summary", "explanation", "target_group", "material", "process", "param"],
+      "allowed_record_kinds": ["requirement", "design_intent", "property", "user_feedback", "review_finding"],
+      "uses_fridge_preset": false
+    },
+    "review_finding": {
+      "label": "阶段评审与问题跟进",
+      "actions": ["review_finding", "expert_judgement", "params", "requirement"],
+      "panel_ids": ["panel_objects", "panel_evidence", "panel_records"],
+      "field_keys": ["requirement_summary", "explanation", "param", "material", "process"],
+      "allowed_record_kinds": ["review_finding", "expert_judgement", "requirement", "property"],
+      "uses_fridge_preset": false
+    },
+    "cmf_table": {
+      "label": "CMF 与工艺台账映射",
+      "actions": ["material_process", "params", "requirement", "design_intent", "review_finding"],
+      "panel_ids": ["panel_objects", "panel_evidence", "panel_records"],
+      "field_keys": ["material", "process", "appearance", "param"],
+      "allowed_record_kinds": ["property", "requirement", "expert_judgement", "design_intent", "user_feedback", "review_finding"],
+      "uses_fridge_preset": false
+    },
+    "render_image": {
+      "label": "效果图 / 照片局部讲解",
+      "actions": ["kansei", "design_intent", "material_process", "params", "review_finding"],
+      "panel_ids": ["panel_objects", "panel_evidence", "panel_records"],
+      "field_keys": ["semantics", "explanation", "target_group", "material", "process", "appearance", "param"],
+      "allowed_record_kinds": ["design_intent", "kansei", "property", "expert_judgement", "user_feedback", "review_finding"],
+      "uses_fridge_preset": true
+    },
+    "kansei_explanation": {
+      "label": "感性与设计体验讲解",
+      "actions": ["kansei", "design_intent", "user_feedback", "expert_judgement"],
+      "panel_ids": ["panel_objects", "panel_evidence", "panel_records"],
+      "field_keys": ["semantics", "explanation", "target_group", "appearance"],
+      "allowed_record_kinds": ["design_intent", "expert_judgement", "user_feedback", "property"],
+      "uses_fridge_preset": false
+    },
+    "model_engineering": {
+      "label": "三维模型结构与视角记录",
+      "actions": ["material_process", "params", "expert_judgement", "design_intent"],
+      "panel_ids": ["panel_objects", "panel_evidence", "panel_records"],
+      "field_keys": ["material", "process", "param", "explanation"],
+      "allowed_record_kinds": ["property", "expert_judgement", "design_intent", "review_finding"],
+      "uses_fridge_preset": false
+    },
+    "fallback_archive": {
+      "label": "归档文件与补页整理",
+      "actions": ["requirement", "review_finding", "design_intent", "material_process"],
+      "panel_ids": ["panel_objects", "panel_evidence", "panel_records"],
+      "field_keys": ["requirement_summary", "explanation", "material", "process"],
+      "allowed_record_kinds": ["requirement", "review_finding", "design_intent", "property", "expert_judgement", "user_feedback"],
+      "uses_fridge_preset": false
+    }
+  }
+}

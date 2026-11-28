@@ -1,0 +1,39 @@
+# 开源组件与来源
+
+Windows 安装版由 PyInstaller 6.16.0 和 Inno Setup 7.1.1 构建；它们是构建工具，不随安装包作为独立开发工具提供。安装包保留此说明、前端组件许可文件及打包的 Python 依赖元数据和许可文件。PyMuPDF 为 AGPL-3.0 / 商业双许可，使用和分发时应遵守适用许可。
+
+核对日期：2026-11-26。以下版本来自本机实际安装元数据及固定下载文件，不声称是各项目的最新版本。业务页面和数据流程为本项目实现，当前未安装或接入完整Label Studio/CVAT服务。
+
+| 组件 | 实际版本 | 用途 | 上游声明 |
+|---|---|---|---|
+| [Flask](https://github.com/pallets/flask) | 2.2.2 | 本机HTTP服务 | BSD-3-Clause |
+| [Werkzeug](https://github.com/pallets/werkzeug) | 2.2.3 | Flask请求/响应与安全下载 | BSD-3-Clause |
+| [Konva](https://github.com/konvajs/konva) | 10.11.0 | 交互画布、框选和自由圈画 | MIT |
+| [PDF.js](https://github.com/mozilla/pdf.js) | 3.11.174 | 本地连续文档阅览、双页及可选中文本层 | Apache-2.0 |
+| [Tabulator](https://github.com/olifolkerd/tabulator) | 6.7.1 | 离线交互表格预览、列排序/筛选与行采用 | MIT |
+| [Online3DViewer](https://github.com/kovacsv/Online3DViewer) | 0.18.0 | 浏览器本地 3D 模型预览与当前视角截图 | MIT |
+| [Tagify](https://github.com/yairEO/tagify) | 4.39.0 | 文件/区域/批量标签输入、候选选择与标签编辑 | MIT风格文本含额外命名/库销售限制，保留上游完整原文 |
+| [Split.js](https://github.com/nathancahill/split) | 1.6.5 | 三栏面板拖动调整宽度 | MIT |
+| [Pillow](https://github.com/python-pillow/Pillow) | 9.4.0 | 栅格预览和EXIF方向处理 | HPND（Pillow许可，包含历史组件声明） |
+| [PyMuPDF](https://github.com/pymupdf/PyMuPDF) | 1.28.2 | PDF文本和固定页图 | AGPL-3.0 / Artifex商业双许可 |
+| [openpyxl](https://foss.heptapod.net/openpyxl/openpyxl) | 3.0.10 | XLSX文本提取 | MIT |
+| [python-zstandard](https://github.com/indygreg/python-zstandard) | 0.19.0 | `.blend` 压缩文件分块流式解压解析 | BSD-3-Clause |
+| Python标准库 / SQLite | 当前解释器3.11.3配套 | XML、压缩包、哈希、事务存储 | 按Python与SQLite各自声明 |
+
+Office的DOCX/PPTX解析使用Python标准库读取XML和嵌图，没有实际调用python-docx或python-pptx，所以它们不列为运行依赖。Windows.Media.Ocr由本机Windows提供，不属于随项目打包的开源识别模型。
+
+Konva固定文件：`static/vendor/konva.min.js`，下载自 [jsDelivr固定版本](https://cdn.jsdelivr.net/npm/konva@10.11.0/konva.min.js)，对应[上游版本](https://github.com/konvajs/konva/releases/tag/10.11.0)；MIT原文保存在 `static/vendor/Konva-LICENSE.txt`。Python库使用本机安装包，其dist-info中保留各自许可。
+
+V0.2实际接入Tagify JS/CSS与Split.js UMD，固定下载地址分别为 `https://cdn.jsdelivr.net/npm/@yaireo/tagify@4.39.0/dist/tagify.js`、同目录 `tagify.css`、`https://cdn.jsdelivr.net/npm/split.js@1.6.5/dist/split.min.js`，均保存在static/vendor，产品运行不访问CDN。
+
+原文分别保存在 `static/vendor/Tagify-LICENSE.txt`（[v4.39.0上游](https://github.com/yairEO/tagify/blob/v4.39.0/LICENSE)）和 `Split-LICENSE.txt`（[上游](https://github.com/nathancahill/split/blob/master/LICENSE)）。Tagify的额外条款未被删改，组件仍以Tagify原名作为应用依赖使用，不再打包出售为另一套库。标签提交和模态弹窗候选层级由workspace.js通过公开API适配，未修改上游分发文件。
+
+V0.3本地接入 `Online3DViewer 0.18.0`（`static/vendor/o3dv.min.js`，通过 `npm pack online-3d-viewer` 提取固定构建文件），MIT 许可证原文保存在 `static/vendor/Online3DViewer-LICENSE.txt`，运行不访问外部 CDN。
+
+V0.3.1本地接入 `pdfjs-dist 3.11.174`（`static/vendor/pdfjs/{pdf.min.js, pdf.worker.min.js, pdf_viewer.css}`，Apache-2.0 许可证原文保存在 `static/vendor/pdfjs/LICENSE.txt`）与 `tabulator-tables 6.7.1`（`static/vendor/tabulator/{tabulator.min.js, tabulator.min.css}`，MIT 许可证原文保存在 `static/vendor/tabulator/LICENSE.txt`），均通过离线 npm 包提取并固定保存在 `static/vendor/` 下，运行时不访问外部网络。
+
+区域列表、显隐、复制和快捷键的工作流参考[Label Studio官方标注说明](https://labelstud.io/guide/labeling/)，本轮没有复制其编辑器源码或声称已嵌入LSF。保留已有Flask/SQLite与Konva数据链路。
+
+后续打包或对外分发时需随实际使用版本保留版权与许可声明；其中PyMuPDF按其AGPL条款或商业授权安排处理。不能将整个项目描述为“全部组件MIT”。当前没有替用户选定对外分发许可。
+
+开发验证使用pytest 7.3.1、Playwright及本机Microsoft Edge；不参与产品运行。GitHub项目调研另见 `平台文档/前期调研/GitHub项目调研_工艺数据标注.md`。
