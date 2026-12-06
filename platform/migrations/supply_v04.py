@@ -162,11 +162,32 @@ CREATE TABLE IF NOT EXISTS supply_exports (
   created TEXT NOT NULL,
   expires_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS supply_object_relations (
+  id TEXT PRIMARY KEY,
+  package_id TEXT NOT NULL REFERENCES packages(id),
+  source_object_id TEXT NOT NULL REFERENCES supply_objects(id),
+  relation_type TEXT NOT NULL,
+  target_object_id TEXT NOT NULL REFERENCES supply_objects(id),
+  evidence_ids_json TEXT NOT NULL DEFAULT '[]',
+  note TEXT NOT NULL DEFAULT '',
+  review_state TEXT NOT NULL DEFAULT 'unreviewed',
+  author TEXT NOT NULL DEFAULT '本机工程师',
+  revision INTEGER NOT NULL DEFAULT 1,
+  archived INTEGER NOT NULL DEFAULT 0,
+  created TEXT NOT NULL,
+  updated TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS supply_settings (
+  key TEXT PRIMARY KEY,
+  value_json TEXT NOT NULL DEFAULT '{}',
+  updated TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS supply_obj_pkg ON supply_objects(package_id);
 CREATE INDEX IF NOT EXISTS supply_ev_pkg_asset ON supply_evidence(package_id, asset_id);
 CREATE INDEX IF NOT EXISTS supply_ev_obj ON supply_evidence(object_id);
 CREATE INDEX IF NOT EXISTS supply_rec_pkg_obj ON supply_records(package_id, object_id);
 CREATE INDEX IF NOT EXISTS supply_cand_pkg ON supply_candidates(package_id, state);
+CREATE INDEX IF NOT EXISTS supply_obj_rel_pkg ON supply_object_relations(package_id);
 """
 
 

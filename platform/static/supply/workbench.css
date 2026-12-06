@@ -1,6 +1,6 @@
-﻿/* 鐮旈泦 V0.5.1 路 鑷€傚簲渚涙暟宸ヤ綔鍙颁笌涓撲笟璁板綍缂栬緫鍣紙鐜颁唬宸ヤ笟绮惧伐椋庯級 */
+/* 研集 V0.5.0 · 自适应供数工作台与专业记录编辑器（现代工业精工风） */
 
-/* ================= 椤堕儴涓夊叆鍙ｅ垎娈靛鑸?================= */
+/* ================= 顶部三入口分段导航 ================= */
 .v04-entry-nav {
   display: inline-flex;
   align-items: center;
@@ -38,7 +38,7 @@
   box-shadow: 0 2px 6px rgba(11, 110, 124, 0.24);
 }
 
-/* ================= 宸ュ叿瀹夸富涓庤祫鏂欐暣鐞嗙姸鎬佹潯 ================= */
+/* ================= 工具宿主与资料整理状态条 ================= */
 .v04-tool-host {
   flex: 1;
   min-height: 0;
@@ -99,7 +99,7 @@
   color: var(--ink);
 }
 
-/* ================= 鍙充晶涓撲笟涓庢劅鎬ц褰曠紪杈戝櫒 ================= */
+/* ================= 右侧专业与感性记录编辑器 ================= */
 .v04-editor {
   display: flex;
   flex-direction: column;
@@ -354,7 +354,7 @@
   border-top: 1px solid var(--line-soft);
 }
 
-/* ================= 宸插瓨璁板綍鍗＄墖 ================= */
+/* ================= 已存记录卡片 ================= */
 .v04-record-list {
   display: flex;
   flex-direction: column;
@@ -432,7 +432,7 @@
   gap: 8px;
 }
 
-/* ================= 瀵硅薄妗ｆ涓庝氦浠橀潰鏉?================= */
+/* ================= 对象档案与交付面板 ================= */
 .v04-dir-pane {
   padding: 18px;
   display: flex;
@@ -478,7 +478,7 @@
   margin-top: 8px;
 }
 
-/* ================= 琛ㄦ牸銆佷笁缁翠笌璀︾ず鏉?================= */
+/* ================= 表格、三维与警示条 ================= */
 .v04-table-shell {
   padding: 14px;
   display: flex;
@@ -569,5 +569,117 @@
   color: var(--teal);
   font-size: 11.5px;
   font-weight: 600;
+}
+
+/* ================= V0.6 多参数、全字段编辑、表格批量映射与研究端 IAA ================= */
+.v06-extra-params {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.v06-param-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.8fr) auto minmax(0, 1fr) auto;
+  gap: 4px;
+  align-items: center;
+}
+
+.v06-full-edit-form {
+  margin-top: 8px;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--teal-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.v06-full-edit-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.v06-full-edit-form input,
+.v06-full-edit-form select,
+.v06-full-edit-form textarea {
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  padding: 5px 7px;
+  font-size: 12px;
+  font-weight: 400;
+  width: 100%;
+  min-width: 0;
+}
+
+.v06-batch-map {
+  padding: 8px 12px;
+  background: var(--teal-soft);
+  border-bottom: 1px solid var(--teal-border);
+  font-size: 12px;
+}
+
+.v06-batch-map > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--teal);
+}
+
+.v06-batch-map-form {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.v06-batch-map-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11.5px;
+  color: var(--ink-2);
+}
+
+.v06-batch-map-form select {
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  padding: 4px 6px;
+  font-size: 12px;
+  background: var(--surface);
+}
+
+.v06-batch-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.v06-obj-rel-form {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.v06-obj-rel-form select,
+.v06-obj-rel-form input {
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 12px;
+  background: var(--surface);
+  min-width: 0;
+}
+
+.v06-iaa-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
 }
 

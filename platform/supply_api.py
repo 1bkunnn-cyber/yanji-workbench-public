@@ -1,16 +1,19 @@
 """V0.4 HTTP API blueprint (/api/v04) with strict revision checking and legacy-write isolation."""
 from __future__ import annotations
 
+import io
 import json
 import time
 from pathlib import Path
 from typing import Any
 
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, current_app, jsonify, request, send_file
 
 from exports import build_v04_export, compare_v04_exports, preview_v04_export, send_export_file
 from migrations.supply_v04 import has_legacy_annotations, is_v04_migrated
 from storage import Conflict, Store
+from supply_iaa import compare_delivery_zips, merge_delivery_zips
+from supply_llm import extract_candidates_via_llm, merge_llm_config, public_llm_config, test_llm_connection
 from supply_store import SupplyStore
 
 
@@ -236,5 +239,94 @@ def create_supply_blueprint(store: Store, supply: SupplyStore) -> Blueprint:
         if time.time() > float(rec["expires_at"]) or not Path(rec["file_path"]).is_file():
             return jsonify(error="导出快照已过期或已清理，请重新生成预览并导出"), 410
         return send_export_file(Path(rec["file_path"]), f"研集供数交付-v04-{rec['package_id'][:8]}.zip")
+
+    # ---------- V0.6: Table batch candidates, batch resolve, object relations, local LLM & research IAA ----------
+
+    @bp.post("/assets/<aid>/table-batch-candidates")
+    def table_batch_candidates_route(aid: str):
+        return jsonify(supply.create_table_batch_candidates(aid, _body())), 201
+
+    @bp.post("/packages/<pid>/candidates/batch-resolve")
+    def batch_resolve_candidates_route(pid: str):
+        return jsonify(supply.batch_resolve_candidates(pid, _body()))
+
+    @bp.route("/packages/<pid>/object-relations", methods=["GET", "POST"])
+    def object_relations_route(pid: str):
+        if request.method == "POST":
+            return jsonify(object_relation=supply.create_object_relation(pid, _body())), 201
+        include_archived = request.args.get("include_archived") == "1"
+        return jsonify(object_relations=supply.object_relations(pid, include_archived=include_archived))
+
+    @bp.patch("/object-relations/<rid>")
+    def object_relation_patch_route(rid: str):
+        return jsonify(object_relation=supply.patch_object_relation(rid, _body()))
+
+    @bp.route("/llm/config", methods=["GET", "PATCH"])
+    def llm_config_route():
+        if request.method == "PATCH":
+            payload = _body()
+            cur = merge_llm_config(supply.get_setting("llm_config"))
+            for key in ("enabled", "provider", "endpoint", "model", "timeout_sec"):
+                if key in payload:
+                    cur[key] = payload[key]
+            if "api_key" in payload:
+                new_key = str(payload.get("api_key") or "").strip()
+                if new_key != "__KEEP__":
+                    cur["api_key"] = new_key
+            saved = merge_llm_config(cur)
+            supply.set_setting("llm_config", saved)
+            return jsonify(config=public_llm_config(saved))
+        return jsonify(config=public_llm_config(merge_llm_config(supply.get_setting("llm_config"))))
+
+    @bp.post("/llm/test")
+    def llm_test_route():
+        cfg = merge_llm_config(supply.get_setting("llm_config"))
+        payload = request.get_json(silent=True) or {}
+        if isinstance(payload, dict) and payload:
+            merged = dict(cfg)
+            for key in ("provider", "endpoint", "model", "timeout_sec"):
+                if key in payload and payload[key] is not None:
+                    merged[key] = payload[key]
+            if payload.get("api_key") and payload.get("api_key") != "__KEEP__":
+                merged["api_key"] = str(payload["api_key"]).strip()
+            cfg = merge_llm_config(merged)
+        return jsonify(test_llm_connection(cfg))
+
+    @bp.post("/assets/<aid>/extract-llm")
+    def extract_llm_route(aid: str):
+        cfg = merge_llm_config(supply.get_setting("llm_config"))
+        asset = store.asset(aid)
+        items = extract_candidates_via_llm(asset, cfg)
+        created = supply.create_llm_candidates(aid, items, model_label=cfg.get("model") or "local-llm")
+        return jsonify(created=created, created_count=len(created), model=cfg.get("model", "")), 201
+
+    @bp.post("/research/compare-zips")
+    def research_compare_zips_route():
+        files = request.files.getlist("files")
+        if len(files) < 2:
+            raise ValueError("请一次选择至少 2 份交付 ZIP 包")
+        zips = [(f.filename or f"zip_{i+1}.zip", f.read()) for i, f in enumerate(files)]
+        return jsonify(compare_delivery_zips(zips))
+
+    @bp.post("/research/merge-zips")
+    def research_merge_zips_route():
+        files = request.files.getlist("files")
+        if len(files) < 2:
+            raise ValueError("请一次选择至少 2 份交付 ZIP 包")
+        zips = [(f.filename or f"zip_{i+1}.zip", f.read()) for i, f in enumerate(files)]
+        merged_bytes, manifest = merge_delivery_zips(zips)
+        resp = send_file(
+            io.BytesIO(merged_bytes),
+            mimetype="application/zip",
+            as_attachment=True,
+            download_name="yanji-research-merged.zip",
+        )
+        resp.headers["X-Merge-Summary"] = json.dumps({
+            "objects": manifest["merged_object_count"],
+            "records": manifest["merged_record_count"],
+            "conflicts": manifest["conflict_group_count"],
+            "iaa": manifest["iaa_summary"]["relaxed_agreement_rate"],
+        })
+        return resp
 
     return bp

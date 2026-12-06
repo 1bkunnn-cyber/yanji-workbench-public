@@ -36,6 +36,22 @@
             <div class="sheet-head"><strong>${esc(sheet.name)}</strong><small>仅影响本工作表 · 当前原文件第 ${(rawIndices[hRow] ?? hRow) + 1} 行为表头 · 共 ${sheet.rows.length} 行数据</small></div>
             ${pre.length ? `<div class="preamble-box"><span>已跳过前导行：</span>${pre.map((r, ri) => `<button type="button" class="link-btn" data-v04-set-header="${ri}">设为表头(原第${(rawIndices[ri] ?? ri) + 1}行)</button> ${esc(r.filter(Boolean).join(' / '))}`).join('； ')}</div>` : ''}
             <div class="v04-row-header-bar"><span>校正表头行：</span><select id="v04HeaderRowSelect">${(sheet.raw_rows || []).slice(0, 20).map((r, idx) => `<option value="${idx}" ${idx === hRow ? 'selected' : ''}>原第 ${(rawIndices[idx] ?? idx) + 1} 行：${esc(r.filter(Boolean).slice(0, 4).join(' / ').slice(0, 40))}</option>`).join('')}</select><button type="button" class="button small" id="v04ApplyHeaderBtn">应用到此表</button></div>
+            <details class="v06-batch-map">
+              <summary>批量列映射 → 一键生成待确认候选（共 ${sheet.rows.length} 行）</summary>
+              <form id="v06TableBatchForm" class="v06-batch-map-form">
+                <div class="v04-grid3">
+                  <label>目标记录类型<select name="record_kind"><option value="property">材料与工艺参数</option><option value="manufacturing_constraint">制造约束 / DFM</option><option value="engineering_verification">初审 / 样机验证</option><option value="requirement">输入要求与约束</option></select></label>
+                  <label>部件/对象列<select name="object_name"><option value="">不映射</option>${sheet.headers.map((h, ci) => `<option value="${ci}">${esc(h)}</option>`).join('')}</select></label>
+                  <label>材料列<select name="material"><option value="">不映射</option>${sheet.headers.map((h, ci) => `<option value="${ci}">${esc(h)}</option>`).join('')}</select></label>
+                  <label>工艺列<select name="process"><option value="">不映射</option>${sheet.headers.map((h, ci) => `<option value="${ci}">${esc(h)}</option>`).join('')}</select></label>
+                  <label>色号/色值列<select name="color_code"><option value="">不映射</option>${sheet.headers.map((h, ci) => `<option value="${ci}">${esc(h)}</option>`).join('')}</select></label>
+                  <label>参数值/指标列<select name="param_value"><option value="">不映射</option>${sheet.headers.map((h, ci) => `<option value="${ci}">${esc(h)}</option>`).join('')}</select></label>
+                  <label>结论/状态列<select name="verdict"><option value="">不映射</option>${sheet.headers.map((h, ci) => `<option value="${ci}">${esc(h)}</option>`).join('')}</select></label>
+                  <label>摘要/备注列<select name="summary"><option value="">不映射</option>${sheet.headers.map((h, ci) => `<option value="${ci}">${esc(h)}</option>`).join('')}</select></label>
+                </div>
+                <div class="v04-form-foot"><small class="muted">生成后进入「3. 待确认与交付」批量审核，不覆盖人工记录。</small><button type="submit" class="button small primary">批量生成候选</button></div>
+              </form>
+            </details>
             <div id="v04TabulatorHost"></div>
           </div>
         </div>`;
@@ -105,7 +121,29 @@
           renderSheet(); toast(`已校正「${sheet.name}」表头行`);
         }
       };
+      const onSubmit = async e => {
+        if (e.target.id !== 'v06TableBatchForm') return;
+        e.preventDefault();
+        try {
+          const sheet = sheets[activeIdx];
+          const sid = sheet?.sheet_id || `sheet-${activeIdx}`;
+          const fd = new FormData(e.target);
+          const column_map = {};
+          for (const k of ['object_name', 'material', 'process', 'color_code', 'param_value', 'verdict', 'summary']) {
+            const v = fd.get(k);
+            if (v !== null && v !== '') column_map[k] = Number(v);
+          }
+          const res = await Y.api.tableBatchCandidates(ctx.asset.id, {
+            sheet_id: sid,
+            record_kind: String(fd.get('record_kind') || 'property'),
+            column_map,
+            auto_create_objects: true,
+          });
+          toast(`已批量生成 ${res.created_count} 条待确认候选（可在「3. 待确认与交付」批量审核）`);
+        } catch (err) { toast(err.message, true); }
+      };
       host.addEventListener('click', onClick);
+      host.addEventListener('submit', onSubmit);
 
       return {
         async locate(locator) {
@@ -117,6 +155,7 @@
         dispose() {
           disposed = true;
           host.removeEventListener('click', onClick);
+          host.removeEventListener('submit', onSubmit);
           destroyTabulators();
         },
       };

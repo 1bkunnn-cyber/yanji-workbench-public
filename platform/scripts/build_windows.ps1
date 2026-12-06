@@ -3,7 +3,7 @@ param(
     [Parameter(Mandatory=$true)][string]$BuildPython,
     [Parameter(Mandatory=$true)][string]$InnoCompiler,
     [Parameter(Mandatory=$true)][string]$OutputRoot,
-    [string]$AppVersion = '0.5.1'
+    [string]$AppVersion = '0.6.0'
 )
 $ErrorActionPreference = 'Stop'
 $platform = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
@@ -33,3 +33,4 @@ if (Test-Path $setupExe) {
     "$hash  $(Split-Path $setupExe -Leaf)" | Set-Content -Path (Join-Path $output 'SHA256SUMS.txt') -Encoding Ascii
 }
 Write-Output "Installer output: $output"
+

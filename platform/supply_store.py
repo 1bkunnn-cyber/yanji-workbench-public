@@ -8,12 +8,11 @@ from typing import Any
 
 from migrations.supply_v04 import V04_SCHEMA_VERSION, ensure_supply_schema, has_legacy_annotations, is_v04_migrated
 from storage import Conflict, Store, now, uid
+from supply_rules import (RECORD_KINDS, OBJECT_RELATION_KINDS, SOURCE_KINDS, REVIEW_STATES,
+                          validate_record, validate_record_evidence, invalidate_evidence_records, evidence_anchor_current)
 from task_profiles import ROLE_LABELS, infer_capabilities, load_builtin_config, propose_role, resolve_task_profile
 
 LOCATOR_KINDS = {"file", "region", "text", "table_row", "model_view"}
-RECORD_KINDS = {"property", "design_intent", "expert_judgement", "user_feedback", "requirement", "review_finding", "legacy"}
-SOURCE_KINDS = {"document", "engineer", "user_feedback", "model", "legacy_unknown"}
-REVIEW_STATES = {"unreviewed", "confirmed", "legacy"}
 CANDIDATE_STATES = {"pending", "accepted", "rejected", "deferred"}
 FIELD_VALUE_TYPES = {"text", "select", "multi_select", "number_unit", "textarea", "boolean"}
 
@@ -90,6 +89,10 @@ class SupplyStore:
         d["content"] = _json_loads(d.pop("content_json", "{}"), {})
         d["applicability"] = _json_loads(d.pop("applicability_json", "{}"), {})
         d["evidence_ids"] = [r[0] for r in db.execute("SELECT evidence_id FROM supply_record_evidence WHERE record_id=? ORDER BY evidence_id", (d["id"],)).fetchall()]
+        d["stale_evidence_ids"] = [ev["id"] for ev in db.execute(
+            "SELECT e.* FROM supply_evidence e JOIN supply_record_evidence l ON l.evidence_id=e.id WHERE l.record_id=?", (d["id"],)).fetchall()
+            if not evidence_anchor_current(db, ev)]
+        d["evidence_needs_review"] = bool(d["stale_evidence_ids"])
         return d
 
     @staticmethod
@@ -182,6 +185,11 @@ class SupplyStore:
 
     def create_evidence(self, pid: str, payload: dict) -> dict:
         self.store.package(pid)
+        with self._conn() as db:
+            db.execute("BEGIN IMMEDIATE")
+            return self._create_evidence(db, pid, payload)
+
+    def _create_evidence(self, db: sqlite3.Connection, pid: str, payload: dict) -> dict:
         aid = str(payload.get("asset_id", "")).strip()
         object_id = str(payload.get("object_id", "") or "").strip()
         locator_kind = str(payload.get("locator_kind", "")).strip()
@@ -198,21 +206,25 @@ class SupplyStore:
         extraction_method = str(payload.get("extraction_method", "manual") or "manual")[:60]
         eid = uid()
         stamp = now()
-        with self._conn() as db:
-            db.execute("BEGIN IMMEDIATE")
-            asset = db.execute("SELECT id, package_id FROM assets WHERE id=?", (aid,)).fetchone()
-            if not asset or asset["package_id"] != pid:
-                raise ValueError("证据所指文件不存在或不属于当前资料包")
-            if object_id:
-                obj = db.execute("SELECT id, package_id FROM supply_objects WHERE id=?", (object_id,)).fetchone()
-                if not obj or obj["package_id"] != pid:
-                    raise ValueError("证据所指对象不存在或不属于当前资料包")
-            db.execute(
-                "INSERT INTO supply_evidence(id,package_id,asset_id,object_id,locator_kind,locator_json,quote,extraction_method,revision,archived,created,updated) VALUES(?,?,?,?,?,?,?,?,1,0,?,?)",
-                (eid, pid, aid, object_id, locator_kind, json.dumps(locator, ensure_ascii=False), quote, extraction_method, stamp, stamp),
-            )
-            self._history(db, pid, "evidence", eid, "新建证据定位", 0, {"asset_id": aid, "object_id": object_id, "locator_kind": locator_kind, "locator": locator}, str(payload.get("author", "本机工程师")))
-            row = db.execute("SELECT * FROM supply_evidence WHERE id=?", (eid,)).fetchone()
+        asset = db.execute("SELECT id, package_id, annotation_json FROM assets WHERE id=?", (aid,)).fetchone()
+        if not asset or asset["package_id"] != pid:
+            raise ValueError("证据所指文件不存在或不属于当前资料包")
+        if locator_kind == "region":
+            regions = _json_loads(asset["annotation_json"], {}).get("regions", [])
+            region = next((r for r in regions if r.get("id") == locator.get("region_id")), None)
+            if not region or not locator.get("page_id") or region.get("page_id") != locator["page_id"]:
+                raise ValueError("区域未保存、已撤销或页码不匹配，请重新选择有效区域")
+            locator = {**locator, "region_object_id": region.get("object_id", ""), "geometry": {k: region[k] for k in ("x", "y", "width", "height", "type", "points") if k in region}}
+        if object_id:
+            obj = db.execute("SELECT id, package_id FROM supply_objects WHERE id=?", (object_id,)).fetchone()
+            if not obj or obj["package_id"] != pid:
+                raise ValueError("证据所指对象不存在或不属于当前资料包")
+        db.execute(
+            "INSERT INTO supply_evidence(id,package_id,asset_id,object_id,locator_kind,locator_json,quote,extraction_method,revision,archived,created,updated) VALUES(?,?,?,?,?,?,?,?,1,0,?,?)",
+            (eid, pid, aid, object_id, locator_kind, json.dumps(locator, ensure_ascii=False), quote, extraction_method, stamp, stamp),
+        )
+        self._history(db, pid, "evidence", eid, "新建证据定位", 0, {"asset_id": aid, "object_id": object_id, "locator_kind": locator_kind, "locator": locator}, str(payload.get("author", "本机工程师")))
+        row = db.execute("SELECT * FROM supply_evidence WHERE id=?", (eid,)).fetchone()
         return self._row_to_evidence(row)
 
     def patch_evidence(self, eid: str, payload: dict) -> dict:
@@ -237,7 +249,19 @@ class SupplyStore:
             if "locator" in payload:
                 if not isinstance(payload["locator"], dict):
                     raise ValueError("定位详情格式无效")
-                locator_json = json.dumps(payload["locator"], ensure_ascii=False)
+                locator = dict(payload["locator"])
+                if old["locator_kind"] == "region":
+                    asset = db.execute("SELECT annotation_json FROM assets WHERE id=?", (old["asset_id"],)).fetchone()
+                    region = next((r for r in _json_loads(asset["annotation_json"], {}).get("regions", []) if r.get("id") == locator.get("region_id")), None)
+                    if not region or not locator.get("page_id") or region.get("page_id") != locator["page_id"]:
+                        raise ValueError("区域未保存、已撤销或页码不匹配，请重新选择有效区域")
+                    locator["geometry"] = {k: region[k] for k in ("type", "x", "y", "width", "height", "points") if k in region}
+                    locator["region_object_id"] = region.get("object_id", "")
+                locator_json = json.dumps(locator, ensure_ascii=False)
+            changed = (object_id != old["object_id"] or quote != old["quote"] or archived != old["archived"]
+                       or json.loads(locator_json) != json.loads(old["locator_json"]))
+            if changed:
+                invalidate_evidence_records(db, [eid], "依据定位、摘录或归属变化")
             self._history(db, old["package_id"], "evidence", eid, "更新证据", rev, dict(old), str(payload.get("author", "本机工程师")))
             db.execute(
                 "UPDATE supply_evidence SET object_id=?,quote=?,locator_json=?,archived=?,revision=revision+1,updated=? WHERE id=?",
@@ -271,6 +295,10 @@ class SupplyStore:
             target_reg = next((r for r in regions if r.get("id") == reg_id), None)
             if not target_reg:
                 raise ValueError("指定的圈画区域不存在，请先保存区域后再绑定")
+            if target_reg.get("object_id", "") != oid:
+                affected = [r["id"] for r in db.execute("SELECT id,locator_json FROM supply_evidence WHERE asset_id=? AND locator_kind='region'", (aid,))
+                            if _json_loads(r["locator_json"], {}).get("region_id") == reg_id]
+                invalidate_evidence_records(db, affected, "区域对象绑定变化")
             target_reg["object_id"] = oid
             target_reg["label"] = target_reg.get("label") or obj["name"]
             db.execute(
@@ -280,6 +308,7 @@ class SupplyStore:
             loc = {
                 "page_id": target_reg.get("page_id", ""),
                 "region_id": reg_id,
+                "region_object_id": oid,
                 "geometry": {k: target_reg[k] for k in ("type", "x", "y", "width", "height", "points", "label") if k in target_reg},
             }
             db.execute(
@@ -309,6 +338,18 @@ class SupplyStore:
 
     def create_record(self, pid: str, payload: dict) -> dict:
         self.store.package(pid)
+        payload = validate_record(payload)
+        with self._conn() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if "evidence" in payload:
+                if not isinstance(payload["evidence"], dict):
+                    raise ValueError("evidence 必须为对象")
+                ev = self._create_evidence(db, pid, payload["evidence"])
+                payload["evidence_ids"] = [*payload["evidence_ids"], ev["id"]]
+            return self._create_record(db, pid, payload)
+
+    def _create_record(self, db: sqlite3.Connection, pid: str, payload: dict, action: str = "新建专业记录") -> dict:
+        payload = validate_record(payload)
         record_kind = str(payload.get("record_kind", "")).strip()
         if record_kind not in RECORD_KINDS:
             raise ValueError("专业记录类型无效")
@@ -328,26 +369,21 @@ class SupplyStore:
             raise ValueError("evidence_ids 必须为数组")
         rid = uid()
         stamp = now()
-        with self._conn() as db:
-            db.execute("BEGIN IMMEDIATE")
-            if object_id:
-                obj = db.execute("SELECT package_id FROM supply_objects WHERE id=?", (object_id,)).fetchone()
-                if not obj or obj["package_id"] != pid:
-                    raise ValueError("记录关联的对象不存在或不属于当前资料包")
-            for eid in evidence_ids:
-                ev = db.execute("SELECT package_id FROM supply_evidence WHERE id=?", (eid,)).fetchone()
-                if not ev or ev["package_id"] != pid:
-                    raise ValueError("记录引用的证据不存在或不属于当前资料包")
-            db.execute(
-                "INSERT INTO supply_records(id,package_id,object_id,record_kind,content_json,source_kind,applicability_json,certainty,review_state,author,revision,archived,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,1,0,?,?)",
-                (rid, pid, object_id, record_kind, json.dumps(content, ensure_ascii=False), source_kind, json.dumps(applicability, ensure_ascii=False), certainty, review_state, author, stamp, stamp),
-            )
-            for eid in dict.fromkeys(evidence_ids):
-                db.execute("INSERT OR IGNORE INTO supply_record_evidence(record_id,evidence_id) VALUES(?,?)", (rid, eid))
-            self._invalidate_confirmed_progress(db, evidence_ids)
-            self._history(db, pid, "record", rid, "新建专业记录", 0, {"object_id": object_id, "record_kind": record_kind, "content": content}, author)
-            row = db.execute("SELECT * FROM supply_records WHERE id=?", (rid,)).fetchone()
-            return self._row_to_record(db, row)
+        if object_id:
+            obj = db.execute("SELECT package_id,archived FROM supply_objects WHERE id=?", (object_id,)).fetchone()
+            if not obj or obj["package_id"] != pid or obj["archived"]:
+                raise ValueError("记录关联的对象不存在、已归档或不属于当前资料包")
+        validate_record_evidence(db, pid, evidence_ids, review_state == "confirmed")
+        db.execute(
+            "INSERT INTO supply_records(id,package_id,object_id,record_kind,content_json,source_kind,applicability_json,certainty,review_state,author,revision,archived,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,1,0,?,?)",
+            (rid, pid, object_id, record_kind, json.dumps(content, ensure_ascii=False), source_kind, json.dumps(applicability, ensure_ascii=False), certainty, review_state, author, stamp, stamp),
+        )
+        for eid in dict.fromkeys(evidence_ids):
+            db.execute("INSERT OR IGNORE INTO supply_record_evidence(record_id,evidence_id) VALUES(?,?)", (rid, eid))
+        self._invalidate_confirmed_progress(db, evidence_ids)
+        self._history(db, pid, "record", rid, action, 0, payload, author)
+        row = db.execute("SELECT * FROM supply_records WHERE id=?", (rid,)).fetchone()
+        return self._row_to_record(db, row)
 
     def patch_record(self, rid: str, payload: dict) -> dict:
         rev = payload.get("revision")
@@ -360,7 +396,14 @@ class SupplyStore:
                 raise KeyError("专业记录不存在")
             if old["revision"] != rev:
                 raise Conflict("专业记录已被修改，请刷新后重试")
+            validate_record({**self._row_to_record(db, old), **payload})
             pid = old["package_id"]
+            if "evidence" in payload:
+                if not isinstance(payload["evidence"], dict):
+                    raise ValueError("evidence 必须为对象")
+                ev = self._create_evidence(db, pid, payload["evidence"])
+                previous_ids = [r[0] for r in db.execute("SELECT evidence_id FROM supply_record_evidence WHERE record_id=?", (rid,))]
+                payload = {**payload, "evidence_ids": [*payload.get("evidence_ids", previous_ids), ev["id"]]}
             object_id = str(payload.get("object_id", old["object_id"]) or "").strip()
             if object_id:
                 obj = db.execute("SELECT package_id FROM supply_objects WHERE id=?", (object_id,)).fetchone()
@@ -381,6 +424,9 @@ class SupplyStore:
             snapshot = dict(old)
             snapshot["_correction_reason"] = str(payload.get("correction_reason", "") or "").strip()[:1000]
             snapshot["_evidence_ids"] = [r[0] for r in db.execute("SELECT evidence_id FROM supply_record_evidence WHERE record_id=? ORDER BY evidence_id", (rid,)).fetchall()]
+            if not (payload.get("archived") is True and not substantive):
+                validate_record_evidence(db, pid, payload.get("evidence_ids", snapshot["_evidence_ids"]), review_state == "confirmed")
+            snapshot["_evidence_snapshots"] = [dict(db.execute("SELECT * FROM supply_evidence WHERE id=?", (eid,)).fetchone()) for eid in snapshot["_evidence_ids"]]
             self._history(db, pid, "record", rid, "更新专业记录", rev, snapshot, author)
             db.execute(
                 "UPDATE supply_records SET object_id=?,content_json=?,source_kind=?,applicability_json=?,certainty=?,review_state=?,author=?,archived=?,revision=revision+1,updated=? WHERE id=?",
@@ -800,39 +846,23 @@ class SupplyStore:
                 patch = payload.get("record_patch") if isinstance(payload.get("record_patch"), dict) else {}
                 proposed = _json_loads(cand["proposed_content_json"], {})
                 ev_ids = _json_loads(cand["evidence_ids_json"], [])
+                if not isinstance(patch.get("content", {}), dict):
+                    raise ValueError("content 必须为对象")
                 content = {**proposed, **(patch.get("content") or {}), "candidate_id": cid, "raw_proposed": proposed}
-                rec_kind = patch.get("record_kind") or cand["proposed_kind"]
-                if rec_kind not in RECORD_KINDS:
-                    rec_kind = "property"
+                rec_kind = patch.get("record_kind", cand["proposed_kind"])
                 object_id = str(patch.get("object_id", cand["object_id"]) or "").strip()
                 if object_id:
                     obj = db.execute("SELECT package_id FROM supply_objects WHERE id=?", (object_id,)).fetchone()
                     if not obj or obj["package_id"] != cand["package_id"]:
                         raise ValueError("候选目标对象不属于当前资料包")
-                rid = uid()
-                accepted_rec_id = rid
-                db.execute(
-                    "INSERT INTO supply_records(id,package_id,object_id,record_kind,content_json,source_kind,applicability_json,certainty,review_state,author,revision,archived,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,1,0,?,?)",
-                    (
-                        rid,
-                        cand["package_id"],
-                        object_id,
-                        rec_kind,
-                        json.dumps(content, ensure_ascii=False),
-                        str(patch.get("source_kind") or "document"),
-                        json.dumps(patch.get("applicability") or {}, ensure_ascii=False),
-                        str(patch.get("certainty") or "参考"),
-                        str(patch.get("review_state") or "confirmed"),
-                        str(patch.get("author") or "本机工程师"),
-                        stamp,
-                        stamp,
-                    ),
-                )
-                for eid in dict.fromkeys(ev_ids):
-                    db.execute("INSERT OR IGNORE INTO supply_record_evidence(record_id,evidence_id) VALUES(?,?)", (rid, eid))
-                self._history(db, cand["package_id"], "record", rid, "采纳系统候选", 0, {"candidate_id": cid, "content": content})
-                rrow = db.execute("SELECT * FROM supply_records WHERE id=?", (rid,)).fetchone()
-                created_rec = self._row_to_record(db, rrow)
+                created_rec = self._create_record(db, cand["package_id"], {
+                    **patch, "object_id": object_id, "record_kind": rec_kind,
+                    "content": content, "source_kind": patch.get("source_kind", "document"),
+                    "certainty": patch.get("certainty", "参考"),
+                    "review_state": patch.get("review_state", "unreviewed"),
+                    "evidence_ids": ev_ids,
+                }, "采纳系统候选")
+                accepted_rec_id = created_rec["id"]
             db.execute(
                 "UPDATE supply_candidates SET state=?,accepted_record_id=?,request_id=?,revision=revision+1,updated=? WHERE id=?",
                 (decision, accepted_rec_id, request_id, stamp, cid),
@@ -1079,3 +1109,311 @@ class SupplyStore:
             pv["applied_request_id"] = request_id
             pv["applied_result"] = res
         return res
+
+    # ---------- V0.6: Table batch candidates, batch resolve, object relations, settings & LLM candidates ----------
+
+    def create_table_batch_candidates(self, aid: str, payload: dict) -> dict[str, Any]:
+        """Batch-map rows from a parsed table sheet into pending SupplyCandidates with table_row evidence."""
+        asset = self.store.asset(aid)
+        pid = asset["package_id"]
+        sheets = _json_loads(asset.get("table_data_json"), [])
+        if not sheets:
+            raise ValueError("该文件暂无可映射的结构化表格数据")
+        sheet_id = str(payload.get("sheet_id", "") or "").strip()
+        sheet = next((s for i, s in enumerate(sheets) if (s.get("sheet_id") or f"sheet-{i}") == sheet_id or s.get("name") == sheet_id), sheets[0])
+        actual_sid = sheet.get("sheet_id") or f"sheet-{sheets.index(sheet)}"
+        record_kind = str(payload.get("record_kind", "property") or "property").strip()
+        if record_kind not in RECORD_KINDS or record_kind == "legacy":
+            raise ValueError("目标记录类型无效")
+        col_map = payload.get("column_map")
+        if not isinstance(col_map, dict) or not any(v not in (None, "", -1) for v in col_map.values()):
+            raise ValueError("请至少配置一列字段映射")
+        headers = sheet.get("headers") or []
+        rows = sheet.get("rows") or []
+        h_row = int(sheet.get("header_row") or 0)
+        raw_indices = sheet.get("raw_row_indices") or []
+        row_filter = set(payload.get("row_indices") or [])
+        auto_create_obj = bool(payload.get("auto_create_objects", True))
+        max_rows = min(len(rows), int(payload.get("limit") or 500))
+
+        def cell(row: list, key: str) -> str:
+            idx = col_map.get(key)
+            if idx in (None, "", -1):
+                return ""
+            try:
+                ci = int(idx)
+            except (TypeError, ValueError):
+                return ""
+            if 0 <= ci < len(row):
+                return str(row[ci] or "").strip()
+            return ""
+
+        created: list[dict] = []
+        created_objects: list[dict] = []
+        stamp = now()
+        with self._conn() as db:
+            db.execute("BEGIN IMMEDIATE")
+            existing_objs = {
+                r["name"].strip().lower(): r["id"]
+                for r in db.execute("SELECT id,name FROM supply_objects WHERE package_id=? AND archived=0", (pid,)).fetchall()
+            }
+            for ri in range(max_rows):
+                if row_filter and ri not in row_filter:
+                    continue
+                row = rows[ri]
+                if not any(str(x or "").strip() for x in row):
+                    continue
+                obj_name = cell(row, "object_name")
+                oid = ""
+                if obj_name:
+                    key_name = obj_name.lower()
+                    if key_name in existing_objs:
+                        oid = existing_objs[key_name]
+                    elif auto_create_obj and len(obj_name) <= 120:
+                        oid = uid()
+                        db.execute(
+                            "INSERT INTO supply_objects(id,package_id,name,type_key,parent_id,revision,archived,created,updated) VALUES(?,?,?,?,?,1,0,?,?)",
+                            (oid, pid, obj_name[:120], "component", "", stamp, stamp),
+                        )
+                        existing_objs[key_name] = oid
+                        created_objects.append({"id": oid, "name": obj_name[:120]})
+
+                content: dict[str, Any] = {}
+                if record_kind == "property":
+                    mats = [x.strip() for x in cell(row, "material").replace("、", ",").replace("/", ",").split(",") if x.strip()]
+                    procs = [x.strip() for x in cell(row, "process").replace("、", ",").replace("/", ",").split(",") if x.strip()]
+                    if mats:
+                        content["materials"] = mats
+                    if procs:
+                        content["processes"] = procs
+                    if cell(row, "color_name"):
+                        content["color_name"] = cell(row, "color_name")
+                    if cell(row, "color_code"):
+                        content["color_code"] = cell(row, "color_code")
+                    if cell(row, "finish_effect"):
+                        content["finish_effect"] = cell(row, "finish_effect")
+                    pname, pval, punit = cell(row, "param_name"), cell(row, "param_value"), cell(row, "param_unit")
+                    if pname or pval:
+                        content["params"] = [{"name": pname or "参数", "value": pval, "unit": punit, "condition": cell(row, "condition")}]
+                        content["param_name"] = pname or "参数"
+                        content["param_value"] = pval
+                        content["param_unit"] = punit
+                    if cell(row, "note") or cell(row, "summary"):
+                        content["note"] = cell(row, "note") or cell(row, "summary")
+                elif record_kind == "manufacturing_constraint":
+                    content["constraint_category"] = cell(row, "constraint_category") or "注塑"
+                    content["condition"] = cell(row, "condition")
+                    content["limit_spec"] = cell(row, "limit_spec") or cell(row, "param_value")
+                    content["consequence"] = cell(row, "consequence")
+                    content["mitigation"] = cell(row, "mitigation")
+                    content["bom_impact"] = cell(row, "bom_impact")
+                    content["summary"] = cell(row, "summary") or cell(row, "note") or content["limit_spec"]
+                elif record_kind == "engineering_verification":
+                    content["stage"] = cell(row, "stage") or "工程初审"
+                    content["verdict"] = cell(row, "verdict") or "待复测"
+                    content["defect_type"] = cell(row, "defect_type")
+                    content["measured_value"] = cell(row, "measured_value") or cell(row, "param_value")
+                    content["standard_value"] = cell(row, "standard_value")
+                    content["action_plan"] = cell(row, "action_plan") or cell(row, "mitigation")
+                    content["summary"] = cell(row, "summary") or cell(row, "note") or f"{content['stage']}：{content['verdict']}"
+                else:
+                    summary = cell(row, "summary") or cell(row, "note") or "；".join(
+                        f"{headers[ci]}:{row[ci]}" for ci in range(min(len(headers), len(row))) if str(row[ci] or "").strip()
+                    )
+                    content["summary"] = summary[:400]
+                    if cell(row, "explanation"):
+                        content["explanation"] = cell(row, "explanation")
+
+                if not content:
+                    continue
+                trimmed_idx = h_row + 1 + ri
+                orig_idx = raw_indices[trimmed_idx] if trimmed_idx < len(raw_indices) else trimmed_idx
+                line_preview = "；".join(
+                    f"{headers[ci]}:{row[ci]}" for ci in range(min(len(headers), len(row))) if str(row[ci] or "").strip()
+                )[:300]
+                loc = {
+                    "sheet_id": actual_sid,
+                    "sheet_name": sheet.get("name", ""),
+                    "raw_row_index": orig_idx,
+                    "header_row_index": raw_indices[h_row] if h_row < len(raw_indices) else h_row,
+                    "columns": headers,
+                }
+                eid = uid()
+                db.execute(
+                    "INSERT INTO supply_evidence(id,package_id,asset_id,object_id,locator_kind,locator_json,quote,extraction_method,revision,archived,created,updated) VALUES(?,?,?,?,?,?,?,?,1,0,?,?)",
+                    (eid, pid, aid, oid, "table_row", json.dumps(loc, ensure_ascii=False), f"{sheet.get('name', '')} 原第{orig_idx + 1}行：{line_preview}", "table_batch_map", stamp, stamp),
+                )
+                cid = uid()
+                db.execute(
+                    "INSERT INTO supply_candidates(id,package_id,asset_id,object_id,proposed_kind,proposed_content_json,evidence_ids_json,state,accepted_record_id,request_id,revision,created,updated) VALUES(?,?,?,?,?,?,?,'pending','','',1,?,?)",
+                    (cid, pid, aid, oid, record_kind, json.dumps(content, ensure_ascii=False), json.dumps([eid]), stamp, stamp),
+                )
+                created.append(self._row_to_candidate(db.execute("SELECT * FROM supply_candidates WHERE id=?", (cid,)).fetchone()))
+        return {"created": created, "created_count": len(created), "created_objects": created_objects}
+
+    def batch_resolve_candidates(self, pid: str, payload: dict) -> dict[str, Any]:
+        """Resolve multiple pending candidates in one request (accepted / rejected / deferred)."""
+        self.store.package(pid)
+        ids = payload.get("candidate_ids") or []
+        decision = str(payload.get("decision", "") or "").strip()
+        if not isinstance(ids, list) or not ids:
+            raise ValueError("请先勾选至少一条候选记录")
+        if decision not in {"accepted", "rejected", "deferred"}:
+            raise ValueError("批量处置动作仅支持 accepted、rejected 或 deferred")
+        review_state = str(payload.get("review_state", "unreviewed") or "unreviewed").strip()
+        author = str(payload.get("author", "本机工程师") or "本机工程师").strip()[:80]
+        results = []
+        errors = []
+        with self._conn() as db:
+            rev_map = {
+                r["id"]: r["revision"]
+                for r in db.execute("SELECT id, revision FROM supply_candidates WHERE package_id=?", (pid,)).fetchall()
+            }
+        for cid in dict.fromkeys(str(x).strip() for x in ids if str(x).strip()):
+            try:
+                if cid not in rev_map:
+                    raise KeyError("候选不存在或不属于当前资料包")
+                res = self.resolve_candidate(
+                    cid,
+                    {
+                        "revision": rev_map[cid],
+                        "decision": decision,
+                        "request_id": uid(),
+                        "record_patch": {"review_state": review_state, "author": author},
+                    },
+                )
+                results.append(res)
+            except Exception as exc:
+                errors.append({"candidate_id": cid, "error": str(exc)})
+        return {"resolved_count": len(results), "error_count": len(errors), "results": results, "errors": errors}
+
+    def create_llm_candidates(self, aid: str, items: list[dict[str, Any]], model_label: str = "local-llm") -> list[dict]:
+        """Insert validated LLM-extracted proposals strictly as pending candidates (never mutating human records)."""
+        asset = self.store.asset(aid)
+        pid = asset["package_id"]
+        created: list[dict] = []
+        stamp = now()
+        with self._conn() as db:
+            db.execute("BEGIN IMMEDIATE")
+            existing_objs = {
+                r["name"].strip().lower(): r["id"]
+                for r in db.execute("SELECT id,name FROM supply_objects WHERE package_id=? AND archived=0", (pid,)).fetchall()
+            }
+            for item in items:
+                kind = str(item.get("record_kind", "property") or "property").strip()
+                if kind not in RECORD_KINDS or kind == "legacy":
+                    kind = "property"
+                content = item.get("content") if isinstance(item.get("content"), dict) else {}
+                if not content:
+                    continue
+                obj_name = str(item.get("object_name", "") or "").strip()
+                oid = ""
+                if obj_name:
+                    key_name = obj_name.lower()
+                    if key_name in existing_objs:
+                        oid = existing_objs[key_name]
+                    elif len(obj_name) <= 120:
+                        oid = uid()
+                        db.execute(
+                            "INSERT INTO supply_objects(id,package_id,name,type_key,parent_id,revision,archived,created,updated) VALUES(?,?,?,?,?,1,0,?,?)",
+                            (oid, pid, obj_name[:120], "component", "", stamp, stamp),
+                        )
+                        existing_objs[key_name] = oid
+                quote = str(item.get("quote", "") or "").strip()[:300]
+                eid = uid()
+                db.execute(
+                    "INSERT INTO supply_evidence(id,package_id,asset_id,object_id,locator_kind,locator_json,quote,extraction_method,revision,archived,created,updated) VALUES(?,?,?,?,?,?,?,?,1,0,?,?)",
+                    (eid, pid, aid, oid, "text" if quote else "file", json.dumps({"model": model_label}, ensure_ascii=False), quote or asset["filename"], f"llm:{model_label[:40]}", stamp, stamp),
+                )
+                cid = uid()
+                db.execute(
+                    "INSERT INTO supply_candidates(id,package_id,asset_id,object_id,proposed_kind,proposed_content_json,evidence_ids_json,state,accepted_record_id,request_id,revision,created,updated) VALUES(?,?,?,?,?,?,?,'pending','','',1,?,?)",
+                    (cid, pid, aid, oid, kind, json.dumps(content, ensure_ascii=False), json.dumps([eid]), stamp, stamp),
+                )
+                created.append(self._row_to_candidate(db.execute("SELECT * FROM supply_candidates WHERE id=?", (cid,)).fetchone()))
+        return created
+
+    @staticmethod
+    def _row_to_object_relation(row: sqlite3.Row) -> dict:
+        result = dict(row)
+        result["evidence_ids"] = _json_loads(result.pop("evidence_ids_json", "[]"), [])
+        return result
+
+    def object_relations(self, pid: str, include_archived: bool = False) -> list[dict]:
+        self.store.package(pid)
+        with self._conn() as db:
+            where = "" if include_archived else " AND archived=0"
+            rows = db.execute("SELECT * FROM supply_object_relations WHERE package_id=?" + where + " ORDER BY created,id", (pid,)).fetchall()
+            return [self._row_to_object_relation(r) for r in rows]
+
+    def create_object_relation(self, pid: str, payload: dict) -> dict:
+        self.store.package(pid)
+        src_id = str(payload.get("source_object_id", "") or "").strip()
+        dst_id = str(payload.get("target_object_id", "") or "").strip()
+        rel_type = str(payload.get("relation_type", "") or "").strip()
+        if not src_id or not dst_id or src_id == dst_id:
+            raise ValueError("请选择两个不同的包级对象")
+        if rel_type not in OBJECT_RELATION_KINDS:
+            raise ValueError("对象语义关系类型无效")
+        evidence_ids = payload.get("evidence_ids") or []
+        if not isinstance(evidence_ids, list):
+            raise ValueError("evidence_ids 必须为数组")
+        note = str(payload.get("note", "") or "").strip()[:1000]
+        author = str(payload.get("author", "本机工程师") or "本机工程师").strip()[:80]
+        rid, stamp = uid(), now()
+        with self._conn() as db:
+            db.execute("BEGIN IMMEDIATE")
+            for oid in (src_id, dst_id):
+                obj = db.execute("SELECT package_id,archived FROM supply_objects WHERE id=?", (oid,)).fetchone()
+                if not obj or obj["package_id"] != pid or obj["archived"]:
+                    raise ValueError("对象不存在、已归档或不属于当前资料包")
+            validate_record_evidence(db, pid, evidence_ids, False)
+            db.execute(
+                "INSERT INTO supply_object_relations(id,package_id,source_object_id,relation_type,target_object_id,evidence_ids_json,note,review_state,author,revision,archived,created,updated) VALUES(?,?,?,?,?,?,?,'unreviewed',?,1,0,?,?)",
+                (rid, pid, src_id, rel_type, dst_id, json.dumps(list(dict.fromkeys(evidence_ids)), ensure_ascii=False), note, author, stamp, stamp),
+            )
+            self._history(db, pid, "object_relation", rid, "新建对象语义关系", 0, payload, author)
+            row = db.execute("SELECT * FROM supply_object_relations WHERE id=?", (rid,)).fetchone()
+        return self._row_to_object_relation(row)
+
+    def patch_object_relation(self, rid: str, payload: dict) -> dict:
+        rev = payload.get("revision")
+        if type(rev) is not int:
+            raise ValueError("缺少有效对象关系修订号")
+        with self._conn() as db:
+            db.execute("BEGIN IMMEDIATE")
+            old = db.execute("SELECT * FROM supply_object_relations WHERE id=?", (rid,)).fetchone()
+            if not old:
+                raise KeyError("对象语义关系不存在")
+            if old["revision"] != rev:
+                raise Conflict("对象语义关系已被修改，请刷新后重试")
+            rel_type = str(payload.get("relation_type", old["relation_type"]) or "").strip()
+            if rel_type not in OBJECT_RELATION_KINDS:
+                raise ValueError("对象语义关系类型无效")
+            note = str(payload.get("note", old["note"]) or "").strip()[:1000]
+            review_state = str(payload.get("review_state", old["review_state"]) or "unreviewed").strip()
+            if review_state not in {"unreviewed", "confirmed"}:
+                raise ValueError("复核状态无效")
+            archived = int(bool(payload["archived"])) if "archived" in payload else old["archived"]
+            author = str(payload.get("author", old["author"]) or "本机工程师").strip()[:80]
+            self._history(db, old["package_id"], "object_relation", rid, "更新对象语义关系", rev, dict(old), author)
+            db.execute(
+                "UPDATE supply_object_relations SET relation_type=?,note=?,review_state=?,archived=?,revision=revision+1,updated=? WHERE id=?",
+                (rel_type, note, review_state, archived, now(), rid),
+            )
+            row = db.execute("SELECT * FROM supply_object_relations WHERE id=?", (rid,)).fetchone()
+        return self._row_to_object_relation(row)
+
+    def get_setting(self, key: str, default: Any = None) -> Any:
+        with self._conn() as db:
+            row = db.execute("SELECT value_json FROM supply_settings WHERE key=?", (key,)).fetchone()
+            return _json_loads(row["value_json"], default) if row else default
+
+    def set_setting(self, key: str, value: Any) -> Any:
+        stamp = now()
+        with self._conn() as db:
+            db.execute(
+                "INSERT INTO supply_settings(key,value_json,updated) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json, updated=excluded.updated",
+                (key, json.dumps(value, ensure_ascii=False), stamp),
+            )
+        return value

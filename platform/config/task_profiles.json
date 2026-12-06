@@ -107,7 +107,7 @@
       "actions": ["material_process", "params", "design_intent", "kansei", "requirement", "review_finding"],
       "panel_ids": ["panel_objects", "panel_evidence", "panel_records"],
       "field_keys": ["material", "process", "appearance", "param", "semantics", "explanation", "target_group", "requirement_summary"],
-      "allowed_record_kinds": ["property", "design_intent", "expert_judgement", "user_feedback", "requirement", "review_finding"],
+      "allowed_record_kinds": ["property", "manufacturing_constraint", "engineering_verification", "design_intent", "expert_judgement", "user_feedback", "requirement", "review_finding"],
       "uses_fridge_preset": false
     },
     "design_input": {
@@ -115,7 +115,7 @@
       "actions": ["requirement", "design_intent", "material_process", "params", "review_finding"],
       "panel_ids": ["panel_objects", "panel_evidence", "panel_records"],
       "field_keys": ["requirement_summary", "explanation", "target_group", "material", "process", "param"],
-      "allowed_record_kinds": ["requirement", "design_intent", "property", "user_feedback", "review_finding"],
+      "allowed_record_kinds": ["requirement", "manufacturing_constraint", "design_intent", "property", "engineering_verification", "user_feedback", "review_finding"],
       "uses_fridge_preset": false
     },
     "review_finding": {
@@ -123,7 +123,7 @@
       "actions": ["review_finding", "expert_judgement", "params", "requirement"],
       "panel_ids": ["panel_objects", "panel_evidence", "panel_records"],
       "field_keys": ["requirement_summary", "explanation", "param", "material", "process"],
-      "allowed_record_kinds": ["review_finding", "expert_judgement", "requirement", "property"],
+      "allowed_record_kinds": ["engineering_verification", "review_finding", "manufacturing_constraint", "expert_judgement", "requirement", "property"],
       "uses_fridge_preset": false
     },
     "cmf_table": {
@@ -131,7 +131,7 @@
       "actions": ["material_process", "params", "requirement", "design_intent", "review_finding"],
       "panel_ids": ["panel_objects", "panel_evidence", "panel_records"],
       "field_keys": ["material", "process", "appearance", "param"],
-      "allowed_record_kinds": ["property", "requirement", "expert_judgement", "design_intent", "user_feedback", "review_finding"],
+      "allowed_record_kinds": ["property", "manufacturing_constraint", "engineering_verification", "requirement", "expert_judgement", "design_intent", "user_feedback", "review_finding"],
       "uses_fridge_preset": false
     },
     "render_image": {
@@ -139,7 +139,7 @@
       "actions": ["kansei", "design_intent", "material_process", "params", "review_finding"],
       "panel_ids": ["panel_objects", "panel_evidence", "panel_records"],
       "field_keys": ["semantics", "explanation", "target_group", "material", "process", "appearance", "param"],
-      "allowed_record_kinds": ["design_intent", "kansei", "property", "expert_judgement", "user_feedback", "review_finding"],
+      "allowed_record_kinds": ["design_intent", "property", "manufacturing_constraint", "engineering_verification", "expert_judgement", "user_feedback", "review_finding"],
       "uses_fridge_preset": true
     },
     "kansei_explanation": {
@@ -155,7 +155,7 @@
       "actions": ["material_process", "params", "expert_judgement", "design_intent"],
       "panel_ids": ["panel_objects", "panel_evidence", "panel_records"],
       "field_keys": ["material", "process", "param", "explanation"],
-      "allowed_record_kinds": ["property", "expert_judgement", "design_intent", "review_finding"],
+      "allowed_record_kinds": ["property", "manufacturing_constraint", "engineering_verification", "expert_judgement", "design_intent", "review_finding"],
       "uses_fridge_preset": false
     },
     "fallback_archive": {
@@ -163,7 +163,7 @@
       "actions": ["requirement", "review_finding", "design_intent", "material_process"],
       "panel_ids": ["panel_objects", "panel_evidence", "panel_records"],
       "field_keys": ["requirement_summary", "explanation", "material", "process"],
-      "allowed_record_kinds": ["requirement", "review_finding", "design_intent", "property", "expert_judgement", "user_feedback"],
+      "allowed_record_kinds": ["requirement", "manufacturing_constraint", "engineering_verification", "review_finding", "design_intent", "property", "expert_judgement", "user_feedback"],
       "uses_fridge_preset": false
     }
   }

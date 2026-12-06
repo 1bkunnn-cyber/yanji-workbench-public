@@ -87,5 +87,33 @@
       request(`packages/${pid}/export-preview`, { method: 'POST', body }),
     buildExport: (pid, previewId, snapshotRevision) =>
       request(`packages/${pid}/export`, { method: 'POST', body: { preview_id: previewId, snapshot_revision: snapshotRevision } }),
+    tableBatchCandidates: (aid, body) =>
+      request(`assets/${aid}/table-batch-candidates`, { method: 'POST', body }),
+    batchResolveCandidates: (pid, body) =>
+      request(`packages/${pid}/candidates/batch-resolve`, { method: 'POST', body }),
+    listObjectRelations: (pid, opts = {}) =>
+      request(`packages/${pid}/object-relations`, opts),
+    createObjectRelation: (pid, body) =>
+      request(`packages/${pid}/object-relations`, { method: 'POST', body }),
+    patchObjectRelation: (rid, body) =>
+      request(`object-relations/${rid}`, { method: 'PATCH', body }),
+    getLlmConfig: (opts = {}) => request('llm/config', opts),
+    patchLlmConfig: (body) => request('llm/config', { method: 'PATCH', body }),
+    testLlmConnection: (body = {}) => request('llm/test', { method: 'POST', body }),
+    extractLlmCandidates: (aid) => request(`assets/${aid}/extract-llm`, { method: 'POST', body: {} }),
+    compareResearchZips: (formData) => request('research/compare-zips', { method: 'POST', body: formData }),
+    mergeResearchZips: async (formData) => {
+      const token = typeof S !== 'undefined' ? S.token : '';
+      const resp = await fetch('/api/v04/research/merge-zips', {
+        method: 'POST',
+        headers: { 'X-Workspace-Token': token },
+        body: formData,
+      });
+      if (!resp.ok) {
+        const data = await resp.json().catch(() => ({}));
+        throw new Error(data.error || `合并导出失败 (${resp.status})`);
+      }
+      return { blob: await resp.blob(), summary: JSON.parse(resp.headers.get('X-Merge-Summary') || '{}') };
+    },
   };
 })();

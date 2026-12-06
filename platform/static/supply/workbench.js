@@ -64,13 +64,21 @@
     const ctrl = new AbortController();
     WB.abortCtrl = ctrl;
     const { signal } = ctrl;
+    const pid = S.package.id;
+    const current = () => !signal.aborted && WB.abortCtrl === ctrl && S.view === 'package' && S.package?.id === pid;
 
-    const [detail, ctxData, progressRes] = await Promise.all([
-      api('assets/' + aid),
-      Y.api.getContext(S.package.id, aid, '', '', { signal }),
-      Y.api.getProgress(aid, { signal }),
-    ]);
-    if (signal.aborted || S.view !== 'package') return;
+    let detail, ctxData, progressRes;
+    try {
+      [detail, ctxData, progressRes] = await Promise.all([
+        api('assets/' + aid, { signal }),
+        Y.api.getContext(pid, aid, '', '', { signal }),
+        Y.api.getProgress(aid, { signal }),
+      ]);
+    } catch (error) {
+      if (!current()) return;
+      throw error;
+    }
+    if (!current()) return;
 
     S.detail = detail;
     S.versions = detail.versions || [];
@@ -78,6 +86,7 @@
     S.modelMeta = detail.model_meta || {};
     S.comments = detail.comments || [];
     WB.objectsCache = ctxData.objects || [];
+    if (!WB.objectsCache.some(o => o.id === WB.activeObjectId)) WB.activeObjectId = '';
     renderEntryTabs();
     renderFileList();
 
@@ -113,34 +122,52 @@
 
     const toolHost = $('#v04ToolHost');
     const tool = selectTool(fullCtx);
-    WB.activeTool = await tool.mount(toolHost, fullCtx, {
+    const mountedTool = await tool.mount(toolHost, fullCtx, {
       signal,
+      onGeometrySaved: async () => {
+        if (!current()) return;
+        await WB.editor?.refresh();
+        const result = await Y.api.getProgress(aid);
+        if (!current()) return;
+        const form = document.querySelector('#v05ProgressForm');
+        if (form?.dataset.asset === aid) {
+          form.dataset.revision = result.progress.revision;
+          form.querySelector('[name="professional"]').value = result.progress.professional;
+        }
+      },
       onSelect: sel => {
+        if (!current()) return;
         WB.selection = sel;
         WB.editor?.updateSelection(sel);
       },
     });
-    if (signal.aborted) { destroyTool(); return; }
-    if (locator && WB.activeTool?.locate) {
-      await WB.activeTool.locate(locator);
+    if (!current()) { mountedTool?.dispose?.(); return; }
+    WB.activeTool = mountedTool;
+    if (locator && mountedTool?.locate) {
+      await mountedTool.locate(locator);
     }
+    if (!current()) return;
 
     aPaneNow.innerHTML = `<div id="v04EditorHost"></div>`;
     WB.editor = Y.records.mountRecordEditor($('#v04EditorHost'), {
       context: fullCtx,
       selection: WB.selection,
+      prepareSelection: selected => mountedTool?.prepareSelection ? mountedTool.prepareSelection(selected) : selected,
       onSelectObject: oid => {
         WB.activeObjectId = oid || '';
         fullCtx.activeObjectId = WB.activeObjectId;
         WB.editor?.updateContext(fullCtx);
       },
       onRoleChange: nextCtx => {
-        const merged = { ...fullCtx, ...nextCtx };
-        WB.context = merged;
-        WB.editor?.updateContext(merged);
+        if (!current()) return;
+        Object.assign(fullCtx, nextCtx);
+        WB.context = fullCtx;
+        WB.editor?.updateContext(fullCtx);
       },
       onSaved: async () => {
-        const objs = await Y.api.listObjects(S.package.id).catch(() => ({ objects: WB.objectsCache }));
+        if (!current()) return;
+        const objs = await Y.api.listObjects(pid).catch(() => ({ objects: WB.objectsCache }));
+        if (!current()) return;
         WB.objectsCache = objs.objects || [];
         fullCtx.objects = WB.objectsCache;
         renderEntryTabs();
@@ -163,15 +190,24 @@
     destroyEditor();
     renderEntryTabs();
     const pid = S.package.id;
-    const [objRes, recRes, evRes] = await Promise.all([
+    const ctrl = new AbortController();
+    WB.abortCtrl = ctrl;
+    const current = () => !ctrl.signal.aborted && WB.abortCtrl === ctrl && S.view === 'package' && S.package?.id === pid;
+    const [objRes, recRes, evRes, objRelRes] = await Promise.all([
       Y.api.listObjects(pid),
       Y.api.listRecords(pid),
       Y.api.listEvidence(pid),
+      Y.api.listObjectRelations(pid).catch(() => ({ object_relations: [] })),
     ]);
+    if (!current()) return;
     WB.objectsCache = objRes.objects || [];
+    renderEntryTabs();
     const objs = WB.objectsCache;
     const recs = recRes.records || [];
     const evs = evRes.evidence || [];
+    const objRels = objRelRes.object_relations || [];
+    const objName = id => objs.find(o => o.id === id)?.name || id;
+    const OBJ_REL_LABELS = { uses: '采用', fits: '适配', constrains: '约束', replaces: '替代', evolves_from: '版本演进自' };
     const pPane = $('#previewPane');
     const aPane = $('#annotationPane');
     if (!pPane || !aPane) return;
@@ -187,11 +223,24 @@
           <div class="v04-ev-chips">${oEvs.map(e => `<button type="button" class="link-btn" data-jump-ev="${esc(e.id)}">[${esc(e.locator_kind)}] ${esc(e.quote || '查看定位')}</button>`).join('') || '<small class="muted">暂无关联证据</small>'}</div>
         </article>`;
       }).join('') || '<p class="muted">还没有包级对象，可点击右上角新建，或从任意图/文/表中创建后共用。</p>'}</div>
+      <section class="v04-box">
+        <div class="v04-box-head"><strong>对象级业务语义关系（采用 / 适配 / 约束 / 替代 / 版本演进）</strong><small class="muted">用业务语言记录部件、材料与方案的关联</small></div>
+        ${objs.length >= 2 ? `<form id="v06ObjRelationForm" class="v06-obj-rel-form">
+          <div class="v04-grid3">
+            <select name="source_object_id" required><option value="">源对象</option>${objs.map(o => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('')}</select>
+            <select name="relation_type"><option value="uses">采用</option><option value="fits">适配</option><option value="constrains">约束</option><option value="replaces">替代</option><option value="evolves_from">版本演进自</option></select>
+            <select name="target_object_id" required><option value="">目标对象</option>${objs.map(o => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('')}</select>
+          </div>
+          <div class="v04-inline2"><input name="note" placeholder="业务说明（如：门板采用拉丝不锈钢；V2把手替代V1解决刮手）"><button type="submit" class="button small primary">添加对象关系</button></div>
+        </form>` : '<p class="muted">建立至少 2 个包级对象后，可在此记录对象间“采用/适配/约束/替代”关系。</p>'}
+        <div class="v04-record-list">${objRels.map(r => `<div class="event"><span><b>${esc(objName(r.source_object_id))}</b> → <em>${esc(OBJ_REL_LABELS[r.relation_type] || r.relation_type)}</em> → <b>${esc(objName(r.target_object_id))}</b> · ${r.review_state === 'confirmed' ? '已确认' : '待确认'}${r.note ? '<br><small>' + esc(r.note) + '</small>' : ''}</span><div>${r.review_state !== 'confirmed' ? `<button type="button" class="button small" data-v06-confirm-objrel="${esc(r.id)}" data-revision="${r.revision}">确认</button> ` : ''}<button type="button" class="button small danger" data-v06-archive-objrel="${esc(r.id)}" data-revision="${r.revision}">归档</button></div></div>`).join('') || '<p class="muted">暂无对象级语义关系。</p>'}</div>
+      </section>
     </div>`;
 
     const selObj = objs.find(o => o.id === WB.activeObjectId) || objs[0];
-    if (selObj) WB.activeObjectId = selObj.id;
+    WB.activeObjectId = selObj?.id || '';
     const ctx = await Y.api.getContext(pid, S.detail?.asset?.id || '', '', selObj?.type_key || '');
+    if (!current()) return;
     ctx.package = S.package;
     ctx.activeObjectId = WB.activeObjectId;
     ctx.objects = objs;
@@ -209,7 +258,10 @@
     destroyEditor();
     renderEntryTabs();
     const pid = S.package.id;
-    const [candRes, issRes, objRes, relationRes, evidenceRes, progressRes, exportsRes] = await Promise.all([
+    const ctrl = new AbortController();
+    WB.abortCtrl = ctrl;
+    const current = () => !ctrl.signal.aborted && WB.abortCtrl === ctrl && S.view === 'package' && S.package?.id === pid;
+    const [candRes, issRes, objRes, relationRes, evidenceRes, progressRes, exportsRes, recRes] = await Promise.all([
       Y.api.listCandidates(pid).catch(() => ({ candidates: [] })),
       Y.api.getIssues(pid, WB.showHistoryIssues).catch(() => ({ open_threads: [], threads: [], missing: '' })),
       Y.api.listObjects(pid).catch(() => ({ objects: WB.objectsCache })),
@@ -217,10 +269,13 @@
       Y.api.listEvidence(pid),
       Y.api.getPackageProgress(pid),
       Y.api.listExports(pid),
+      Y.api.listRecords(pid),
     ]);
+    if (!current()) return;
     const cands = candRes.candidates || [];
     const objs = objRes.objects || [];
     WB.objectsCache = objs;
+    renderEntryTabs();
     const threads = issRes.threads || [];
     const openThreads = issRes.open_threads || [];
     const relations = relationRes.relations || [];
@@ -234,8 +289,9 @@
 
     pPane.innerHTML = `<div class="v04-dir-pane">
       <div class="v04-box-head"><h2>待确认候选与根问题台账 (${cands.filter(c => c.state === 'pending').length} 条待确认候选 · ${openThreads.length} 个未解决根问题)</h2>
-        <div class="actions"><label style="font-size:12px"><input type="checkbox" id="v04HistIssuesToggle" ${WB.showHistoryIssues ? 'checked' : ''}> 含历史版问题</label><button type="button" class="button small" id="v04ExtractCandsBtn">🔍 提取当前包候选</button></div>
+        <div class="actions"><label style="font-size:12px"><input type="checkbox" id="v04HistIssuesToggle" ${WB.showHistoryIssues ? 'checked' : ''}> 含历史版问题</label><button type="button" class="button small" id="v04ExtractCandsBtn">🔍 规则提取候选</button><button type="button" class="button small" id="v06LlmConfigBtn">⚙ 本地/私有模型配置</button><button type="button" class="button small primary" id="v06LlmExtractBtn">✦ 模型预抽取当前文件</button></div>
       </div>
+      <p class="muted" id="v04ReviewCounts">另有 ${(recRes.records || []).filter(r => r.review_state !== 'confirmed').length} 条专业记录待核实、${relations.filter(r => r.review_state !== 'confirmed').length} 条资料对应待确认。候选、记录与根问题分别统计，不代表业务事实已确认。</p>
       <section class="v04-box"><strong>本批整理进度（当前有效版本）</strong><p>资料 ${counts.total} 份 · 已清点 ${counts.inventory_checked} 份 · 可读 ${counts.readable} 份 · 无法读取 ${counts.unreadable} 份 · 本人已核实 ${counts.professional_confirmed} 份</p><small>清点、可读性和专业确认分别记录；接收原件不代表已核实。</small>
       ${(progressRes.items || []).filter(a => a.inventory !== 'checked' || a.readability === 'unreadable' || a.professional !== 'confirmed').map(a => `<div class="event"><span>${esc(a.relative_path)} · ${a.inventory === 'checked' ? '已清点' : '未清点'} · ${a.readability === 'readable' ? '可读' : a.readability === 'unreadable' ? '无法读取' : '可读性未检查'} · ${a.professional === 'confirmed' ? '本人已核实' : a.professional === 'in_progress' ? '整理中' : '专业未确认'} ${esc(a.note)}</span><button class="button small" data-v04-jump-asset="${esc(a.id)}">查看</button></div>`).join('') || '<p class="muted">当前有效资料均已标记核实。</p>'}</section>
       <section class="v04-box"><strong>资料之间的对应</strong><p class="muted">按方向说明两份资料的业务关系，创建后默认为待确认；同一对象不代表同一版本。</p>
@@ -247,9 +303,13 @@
         <label>说明与确认依据<input name="note" placeholder="例如：版本对应尚待项目方确认"></label><button class="button small primary" type="submit">保存待确认对应</button></form>
         ${relations.map(r => `<div class="event"><span>${esc(assetName(r.from_asset_id))} → ${esc(({responds_to:'回应或依据',same_scheme_view:'同方案不同视角',reviews:'评审针对',adopts:'采用',supersedes:'替代',related:'其他关联'})[r.relation_kind])} → ${esc(assetName(r.to_asset_id))} · ${r.review_state === 'confirmed' ? '已确认' : '待确认'}<br>${esc(r.note)} · 对象：${esc(objs.find(o => o.id === r.object_id)?.name || '未绑定')} · 依据 ${r.evidence_ids.length} 处</span><div>${r.review_state !== 'confirmed' ? `<button class="button small" data-v05-confirm-relation="${esc(r.id)}" data-revision="${r.revision}">本人确认</button>` : ''}<button class="button small" data-v05-archive-relation="${esc(r.id)}" data-revision="${r.revision}">归档</button></div></div>`).join('') || '<p class="muted">尚无对应关系。</p>'}
       </section>
-      <section class="v04-box"><strong>系统候选队列（带来源行/引文分组，采纳后生成正式记录）</strong>
+      <section class="v04-box">
+        <div class="v04-box-head"><strong>系统候选队列（带来源行/引文分组，采纳后生成正式记录）</strong>
+          ${cands.some(c => c.state === 'pending') ? `<div class="v06-batch-bar"><label style="font-size:12px"><input type="checkbox" id="v06SelectAllCands"> 全选待确认</label><button type="button" class="button small primary" data-v06-batch-cand="accepted">批量采纳</button><button type="button" class="button small" data-v06-batch-cand="deferred">批量暂缓</button><button type="button" class="button small danger" data-v06-batch-cand="rejected">批量拒绝</button></div>` : ''}
+        </div>
         ${cands.map(c => `<div class="v04-rec-card" data-cand-id="${esc(c.id)}">
-          <div class="v04-rec-top"><b>${esc(c.proposed_kind)}</b><span>${esc(c.state)} · v${c.revision}</span></div>
+          <div class="v04-rec-top"><b>${c.state === 'pending' ? `<input type="checkbox" class="v06-cand-chk" value="${esc(c.id)}" style="margin-right:6px">` : ''}${esc(c.proposed_kind)}</b><span>${esc(c.state)} · v${c.revision}</span></div>
+          <div class="v04-candidate-source">来源：${esc(assetName(c.asset_id))} ${(c.evidence_ids || []).map(id => `<button type="button" class="link-btn" data-jump-ev="${esc(id)}">查看原文定位</button>`).join('')}</div>
           <div class="v04-rec-body">${esc(JSON.stringify(c.proposed_content))}</div>
           ${c.state === 'pending' ? `<div class="v04-grid2" style="margin-top:6px"><select data-cand-obj="${esc(c.id)}"><option value="">暂不绑定对象</option>${objs.map(o => `<option value="${esc(o.id)}" ${o.id === c.object_id ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select><input data-cand-note="${esc(c.id)}" placeholder="采纳修正说明（可选，保留原候选值）"></div>
             <div class="v04-rec-actions" style="margin-top:6px"><button type="button" class="button small primary" data-cand-act="accepted:${esc(c.id)}">接受 / 修正采纳</button><button type="button" class="button small" data-cand-act="deferred:${esc(c.id)}">暂缓</button><button type="button" class="button small danger" data-cand-act="rejected:${esc(c.id)}">拒绝</button></div>` : ''}
@@ -271,6 +331,12 @@
   }
 
   function setupPackageShell() {
+    if (WB.pid !== S.package?.id) {
+      destroyTool(); destroyEditor();
+      WB.pid = S.package?.id || '';
+      WB.entry = 'files'; WB.context = null; WB.selection = null;
+      WB.activeObjectId = ''; WB.objectsCache = []; WB.showHistoryIssues = false;
+    }
     const hdr = $('.package-header .work-project-title');
     if (hdr && !$('#v04EntryNav')) {
       const nav = document.createElement('div');
@@ -372,6 +438,87 @@
         await api(`comments/${resTh.dataset.v04ResolveThread}`, { method: 'PATCH', body: { status: 'resolved' } });
         await renderDeliveryEntry();
         toast('根问题已标记解决');
+        return;
+      }
+      const confObjRel = e.target.closest('[data-v06-confirm-objrel]');
+      if (confObjRel) {
+        await Y.api.patchObjectRelation(confObjRel.dataset.v06ConfirmObjrel, { revision: Number(confObjRel.dataset.revision), review_state: 'confirmed' });
+        await renderObjectsEntry(); toast('已确认对象语义关系'); return;
+      }
+      const archObjRel = e.target.closest('[data-v06-archive-objrel]');
+      if (archObjRel) {
+        await Y.api.patchObjectRelation(archObjRel.dataset.v06ArchiveObjrel, { revision: Number(archObjRel.dataset.revision), archived: true });
+        await renderObjectsEntry(); toast('对象语义关系已归档'); return;
+      }
+      const batchCandBtn = e.target.closest('[data-v06-batch-cand]');
+      if (batchCandBtn) {
+        const ids = [...document.querySelectorAll('.v06-cand-chk:checked')].map(el => el.value);
+        if (!ids.length) return toast('请先勾选至少一条待确认候选', true);
+        const res = await Y.api.batchResolveCandidates(S.package.id, { candidate_ids: ids, decision: batchCandBtn.dataset.v06BatchCand });
+        await renderDeliveryEntry();
+        toast(`批量处置完成：成功 ${res.resolved_count} 条${res.error_count ? `，跳过 ${res.error_count} 条` : ''}`);
+        return;
+      }
+      if (e.target.id === 'v06LlmConfigBtn') {
+        const res = await Y.api.getLlmConfig();
+        const cfg = res.config || {};
+        const d = dialog('v06LlmDialog', `<form id="v06LlmForm">
+          <div class="dialog-title"><div><span class="eyebrow">离线安全 · 按需开启</span><h2>本地 / 私有大模型预抽取配置</h2></div><button type="button" class="icon-button" data-close="v06LlmDialog">×</button></div>
+          <p class="muted">默认关闭。仅当您配置本地 Ollama 或内网 OpenAI 兼容端点并勾选启用后才发起请求；模型输出仅写入待确认候选，绝不覆盖人工记录。</p>
+          <label class="checked-label"><input type="checkbox" name="enabled" ${cfg.enabled ? 'checked' : ''}> 启用本地 / 私有模型预抽取</label>
+          <div class="form-grid">
+            <label>协议类型<select name="provider"><option value="openai_compatible" ${cfg.provider === 'openai_compatible' ? 'selected' : ''}>OpenAI 兼容（vLLM / 网关 / Ollama v1）</option><option value="ollama" ${cfg.provider === 'ollama' ? 'selected' : ''}>Ollama 原生（/api/chat）</option></select></label>
+            <label>模型名称<input name="model" value="${esc(cfg.model || 'qwen2.5:7b')}" placeholder="如：qwen2.5:7b"></label>
+          </div>
+          <label>服务地址（Endpoint）<input name="endpoint" value="${esc(cfg.endpoint || 'http://127.0.0.1:11434/v1/chat/completions')}" placeholder="http://127.0.0.1:11434/v1/chat/completions"></label>
+          <div class="form-grid">
+            <label>API Key（本机 Ollama 可留空）<input name="api_key" type="password" value="${cfg.api_key_configured ? '__KEEP__' : ''}" placeholder="${cfg.api_key_configured ? '已配置（留原值不变）' : '可选'}"></label>
+            <label>超时（秒）<input name="timeout_sec" type="number" min="5" max="120" value="${esc(cfg.timeout_sec || 30)}"></label>
+          </div>
+          <div id="v06LlmTestResult" class="muted"></div>
+          <div class="dialog-footer"><button type="button" class="button" id="v06LlmTestBtn">测试连通</button><button type="button" class="button" data-close="v06LlmDialog">取消</button><button type="submit" class="button primary">保存配置</button></div>
+        </form>`);
+        d.querySelector('#v06LlmTestBtn').onclick = async () => {
+          const fd = new FormData(d.querySelector('#v06LlmForm'));
+          const out = d.querySelector('#v06LlmTestResult');
+          out.textContent = '正在测试模型连通性…';
+          try {
+            const tr = await Y.api.testLlmConnection({
+              provider: String(fd.get('provider') || 'openai_compatible'),
+              endpoint: String(fd.get('endpoint') || '').trim(),
+              model: String(fd.get('model') || '').trim(),
+              api_key: String(fd.get('api_key') || ''),
+              timeout_sec: Number(fd.get('timeout_sec') || 30),
+            });
+            out.textContent = `连通成功（模型：${tr.model}）`;
+          } catch (err) { out.textContent = `连通失败：${err.message}`; }
+        };
+        d.querySelector('#v06LlmForm').onsubmit = async ev => {
+          ev.preventDefault();
+          const fd = new FormData(ev.target);
+          await Y.api.patchLlmConfig({
+            enabled: fd.get('enabled') === 'on',
+            provider: String(fd.get('provider') || 'openai_compatible'),
+            endpoint: String(fd.get('endpoint') || '').trim(),
+            model: String(fd.get('model') || '').trim(),
+            api_key: String(fd.get('api_key') || ''),
+            timeout_sec: Number(fd.get('timeout_sec') || 30),
+          });
+          d.close();
+          toast('本地/私有模型配置已保存');
+        };
+        return;
+      }
+      if (e.target.id === 'v06LlmExtractBtn') {
+        const aid = S.detail?.asset?.id || S.assets?.[0]?.id;
+        if (!aid) return toast('请先选择或上传文件', true);
+        e.target.disabled = true;
+        try {
+          const res = await Y.api.extractLlmCandidates(aid);
+          await renderDeliveryEntry();
+          toast(`模型预抽取完成：新增 ${res.created_count} 条待确认候选（未改动人工记录）`);
+        } finally { if (e.target.isConnected) e.target.disabled = false; }
+        return;
       }
     } catch (err) { toast(err.message, true); }
   });
@@ -399,6 +546,15 @@
       } catch (err) { toast(err.message, true); }
       return;
     }
+    if (e.target.id === 'v06ObjRelationForm') {
+      e.preventDefault();
+      try {
+        const body = Object.fromEntries(new FormData(e.target).entries());
+        await Y.api.createObjectRelation(S.package.id, body);
+        await renderObjectsEntry(); toast('已添加对象级语义关系（默认待确认）');
+      } catch (err) { toast(err.message, true); }
+      return;
+    }
     if (e.target.id !== 'v05RelationForm') return;
     e.preventDefault();
     try {
@@ -416,6 +572,9 @@
     if (e.target.id === 'v04HistIssuesToggle') {
       WB.showHistoryIssues = e.target.checked;
       await renderDeliveryEntry().catch(() => {});
+    }
+    if (e.target.id === 'v06SelectAllCands') {
+      document.querySelectorAll('.v06-cand-chk').forEach(chk => { chk.checked = e.target.checked; });
     }
   });
 
@@ -435,25 +594,32 @@
         <label>引用资料的处理<select name="dependency_mode" id="v04ExpDep"><option value="include">一并带上引用的资料</option><option value="declare">仅在清单中列出缺少的资料</option></select></label>
       </div>
       <label class="checked-label"><input type="checkbox" name="originals" id="v04ExpOrig" checked> 包含原件文件</label>
+      <p class="muted">不包含原件时仍会包含预览页图、摘录和标注；交付前请核对资料范围。</p>
       <div id="v04ExpSummary" class="export-summary-box">正在计算依赖闭包与修订快照…</div>
       <div class="dialog-footer"><button type="button" class="button" data-close="v04ExportDialog">取消</button><button type="submit" class="button primary">生成并下载交付快照</button></div>
     </form>`);
     let latestPreview = null;
+    let previewSeq = 0;
+    let building = false;
     const summaryEl = d.querySelector('#v04ExpSummary');
     const submitBtn = d.querySelector('#v04ExportForm button[type="submit"]');
     if (submitBtn) submitBtn.disabled = true;
     const refreshPreview = async () => {
+      const seq = ++previewSeq;
+      latestPreview = null;
       if (summaryEl) summaryEl.dataset.ready = '0';
       if (submitBtn) submitBtn.disabled = true;
       const scope = d.querySelector('#v04ExpScope').value;
       const depMode = d.querySelector('#v04ExpDep').value;
       const orig = d.querySelector('#v04ExpOrig').checked;
-      latestPreview = await Y.api.previewExport(pid, {
+      const preview = await Y.api.previewExport(pid, {
         scope,
         dependency_mode: depMode,
         originals: orig,
         asset_ids: scope === 'selected' ? checkedIds : (scope === 'filtered' ? visibleIds : []),
       });
+      if (seq !== previewSeq || !d.open) return;
+      latestPreview = preview;
       if (summaryEl) {
         summaryEl.innerHTML = `<div>将交付 <b>${latestPreview.final_file_count}</b> 份文件（目标 ${latestPreview.selected_file_count} + 补充依赖 ${latestPreview.included_dependency_asset_ids.length}）、<b>${latestPreview.object_count}</b> 个对象、<b>${latestPreview.record_count}</b> 条记录、<b>${latestPreview.evidence_count}</b> 份依据。</div><small>待确认记录 ${latestPreview.records_unreviewed} 条 · 无来源定位 ${latestPreview.records_without_evidence} 条 · 包外依据 ${latestPreview.declared_dependencies.length} 份 · 历史来源未随包 ${latestPreview.historical_evidence_outside_scope.length} 处 · 跨范围未导出关系 ${latestPreview.excluded_relation_count} 条</small>${latestPreview.subset_warning ? `<small style="color:#8c6323;display:block;margin-top:4px">⚠ ${esc(latestPreview.subset_warning)} (未归属记录 ${latestPreview.unattached_record_count} · 同对象未选记录 ${latestPreview.excluded_related_record_count})</small>` : ''}`;
         summaryEl.dataset.ready = '1';
@@ -465,13 +631,15 @@
     };
     d.querySelector('#v04ExportForm').onsubmit = async ev => {
       ev.preventDefault();
+      if (building || submitBtn.disabled || !latestPreview) return;
+      building = true; submitBtn.disabled = true;
       try {
-        if (!latestPreview) await refreshPreview();
         const built = await Y.api.buildExport(pid, latestPreview.preview_id, latestPreview.snapshot_revision);
         d.close();
         triggerDownload(built.download_url);
         toast('已生成交付快照，开始下载');
       } catch (err) { toast(err.message, true); }
+      finally { building = false; if (d.open) submitBtn.disabled = !latestPreview; }
     };
     d.querySelector('#v04ExpScope').addEventListener('change', () => refreshPreview().catch(err => toast(err.message, true)));
     d.querySelector('#v04ExpDep').addEventListener('change', () => refreshPreview().catch(err => toast(err.message, true)));
