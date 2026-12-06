@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[2]
-ROOT_FILES = {".gitignore", ".gitattributes", "AGENTS.md", "README.md", "CHANGELOG.md", "CONTRIBUTING.md", "平台建设方案.md", "启动平台.bat"}
+ROOT_FILES = {".gitignore", ".gitattributes", "AGENTS.md", "README.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md", "平台建设方案.md", "启动平台.bat"}
 SOURCE_DIRS = {"static", "scripts", "tests", "平台文档", "config", "migrations"}
 FORBIDDEN_PARTS = {"data", "__pycache__", ".pytest_cache", "node_modules", ".venv", "venv"}
 FORBIDDEN_SUFFIXES = {".zip", ".sqlite", ".sqlite3", ".db", ".log", ".pyc", ".pyo", ".pem", ".key"}
@@ -34,7 +34,7 @@ def allowed(name: str) -> bool:
     if name in ROOT_FILES:
         return True
     if name.startswith(".github/"):
-        return p.suffix in {".yml", ".yaml", ".md"}
+        return name == ".github/CODEOWNERS" or p.suffix in {".yml", ".yaml", ".md"}
     if len(p.parts) < 2 or p.parts[0] != "platform":
         return False
     if len(p.parts) == 2:

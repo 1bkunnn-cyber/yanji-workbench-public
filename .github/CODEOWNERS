@@ -1,0 +1,7 @@
+# 默认所有文件变更均需仓库负责人审查批准
+* @1bkunnn-cyber
+
+# 构建流水线、打包脚本与安全边界检查为高敏感目录，强制负责人审批
+/.github/ @1bkunnn-cyber
+/platform/scripts/ @1bkunnn-cyber
+/platform/requirements*.txt @1bkunnn-cyber
