@@ -34,13 +34,18 @@ jobs:
       - name: Install test dependencies
         run: python -m pip install -r platform/requirements-dev.txt
       - name: Backend regression
-        run: python -m pytest platform/tests/test_platform.py -q -p no:cacheprovider
+        run: python -m pytest platform/tests -q -p no:cacheprovider
       - name: Frontend integrity
         run: node platform/tests/frontend_integrity.cjs
       - name: JavaScript syntax
         shell: pwsh
         run: |
-          foreach ($file in @('app.js','canvas.js','workspace.js')) {
+          $files = @(
+            'app.js','canvas.js','workspace.js',
+            'supply/api.js','supply/profiles.js','supply/records.js','supply/workbench.js',
+            'supply/tools/document.js','supply/tools/fallback.js','supply/tools/image.js','supply/tools/model.js','supply/tools/table.js'
+          )
+          foreach ($file in $files) {
             node --check "platform/static/$file"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }

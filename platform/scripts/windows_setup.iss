@@ -4,11 +4,14 @@
 #ifndef OutputDir
   #error OutputDir must point to the installer output directory
 #endif
+#ifndef AppVersion
+  #define AppVersion "0.5.1"
+#endif
 
 [Setup]
 AppId={{9D7AE26C-DDF7-4397-BC85-C19A546DA635}
 AppName=研集工业设计资料工作台
-AppVersion=0.5.0
+AppVersion={#AppVersion}
 AppPublisher=研集项目组
 DefaultDirName={localappdata}\Programs\YanjiWorkbench
 DefaultGroupName=研集
@@ -16,7 +19,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#OutputDir}
-OutputBaseFilename=Yanji-Workbench-0.5.0-Windows-x64-Setup
+OutputBaseFilename=Yanji-Workbench-{#AppVersion}-Windows-x64-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern

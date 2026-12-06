@@ -1,8 +1,9 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$BuildPython,
     [Parameter(Mandatory=$true)][string]$InnoCompiler,
-    [Parameter(Mandatory=$true)][string]$OutputRoot
+    [Parameter(Mandatory=$true)][string]$OutputRoot,
+    [string]$AppVersion = '0.5.1'
 )
 $ErrorActionPreference = 'Stop'
 $platform = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
@@ -24,6 +25,11 @@ $arguments = @('-m','PyInstaller','--noconfirm','--onedir','--windowed','--name'
 & $BuildPython @arguments
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed: $LASTEXITCODE" }
 $source = Join-Path $dist 'Yanji'
-& $InnoCompiler "/DSourceDir=$source" "/DOutputDir=$output" (Join-Path $PSScriptRoot 'windows_setup.iss')
+& $InnoCompiler "/DSourceDir=$source" "/DOutputDir=$output" "/DAppVersion=$AppVersion" (Join-Path $PSScriptRoot 'windows_setup.iss')
 if ($LASTEXITCODE -ne 0) { throw "Installer compilation failed: $LASTEXITCODE" }
+$setupExe = Join-Path $output "Yanji-Workbench-$AppVersion-Windows-x64-Setup.exe"
+if (Test-Path $setupExe) {
+    $hash = (Get-FileHash -Path $setupExe -Algorithm SHA256).Hash.ToLowerInvariant()
+    "$hash  $(Split-Path $setupExe -Leaf)" | Set-Content -Path (Join-Path $output 'SHA256SUMS.txt') -Encoding Ascii
+}
 Write-Output "Installer output: $output"
