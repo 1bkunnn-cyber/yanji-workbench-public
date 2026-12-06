@@ -5,7 +5,7 @@
   #error OutputDir must point to the installer output directory
 #endif
 #ifndef AppVersion
-  #define AppVersion "0.6.0"
+  #define AppVersion "0.6.1"
 #endif
 
 [Setup]
@@ -23,6 +23,9 @@ OutputBaseFilename=Yanji-Workbench-{#AppVersion}-Windows-x64-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+#ifdef SetupIcon
+SetupIconFile={#SetupIcon}
+#endif
 UninstallDisplayIcon={app}\Yanji.exe
 
 [Languages]

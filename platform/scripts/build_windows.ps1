@@ -3,15 +3,17 @@ param(
     [Parameter(Mandatory=$true)][string]$BuildPython,
     [Parameter(Mandatory=$true)][string]$InnoCompiler,
     [Parameter(Mandatory=$true)][string]$OutputRoot,
-    [string]$AppVersion = '0.6.0'
+    [string]$AppVersion = '0.6.1'
 )
 $ErrorActionPreference = 'Stop'
 $platform = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $output = [IO.Path]::GetFullPath($OutputRoot)
 $dist = Join-Path $output 'dist'
 $work = Join-Path $output 'build'
+$iconFile = Join-Path $platform 'static\yanji.ico'
 New-Item -ItemType Directory -Path $output -Force | Out-Null
 $arguments = @('-m','PyInstaller','--noconfirm','--onedir','--windowed','--name','Yanji',
+    '--icon',$iconFile,
     '--distpath',$dist,'--workpath',$work,'--specpath',$output,
     '--add-data',"$(Join-Path $platform 'static');static",
     '--add-data',"$(Join-Path $platform 'config');config",
@@ -25,7 +27,7 @@ $arguments = @('-m','PyInstaller','--noconfirm','--onedir','--windowed','--name'
 & $BuildPython @arguments
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed: $LASTEXITCODE" }
 $source = Join-Path $dist 'Yanji'
-& $InnoCompiler "/DSourceDir=$source" "/DOutputDir=$output" "/DAppVersion=$AppVersion" (Join-Path $PSScriptRoot 'windows_setup.iss')
+& $InnoCompiler "/DSourceDir=$source" "/DOutputDir=$output" "/DAppVersion=$AppVersion" "/DSetupIcon=$iconFile" (Join-Path $PSScriptRoot 'windows_setup.iss')
 if ($LASTEXITCODE -ne 0) { throw "Installer compilation failed: $LASTEXITCODE" }
 $setupExe = Join-Path $output "Yanji-Workbench-$AppVersion-Windows-x64-Setup.exe"
 if (Test-Path $setupExe) {
@@ -33,4 +35,3 @@ if (Test-Path $setupExe) {
     "$hash  $(Split-Path $setupExe -Leaf)" | Set-Content -Path (Join-Path $output 'SHA256SUMS.txt') -Encoding Ascii
 }
 Write-Output "Installer output: $output"
-
