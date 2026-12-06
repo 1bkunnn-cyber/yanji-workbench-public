@@ -6,9 +6,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version number without leading v (e.g. 0.5.1)'
+        description: 'Version number without leading v (e.g. 0.6.0)'
         required: true
-        default: '0.5.1'
+        default: '0.6.0'
+      publish_release:
+        description: 'Create or update GitHub Release for this version'
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -36,12 +40,15 @@ jobs:
           if ("${{ github.event_name }}" -eq "workflow_dispatch") {
             $ver = "${{ inputs.version }}".TrimStart('v')
             $tag = "v$ver"
+            $pub = "${{ inputs.publish_release }}".ToLowerInvariant()
           } else {
             $tag = "${{ github.ref_name }}"
             $ver = $tag.TrimStart('v')
+            $pub = "true"
           }
           "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "publish=$pub" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
       - name: Check repository boundaries
         run: python platform/scripts/check_repository.py
@@ -83,6 +90,22 @@ jobs:
             -OutputRoot "release-out" `
             -AppVersion "${{ steps.meta.outputs.version }}"
 
+      - name: Extract Release Notes from CHANGELOG.md
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $ver = "${{ steps.meta.outputs.version }}"
+          python -X utf8 -c "
+          import pathlib, re
+          tag = '$tag'
+          ver = '$ver'
+          cl = pathlib.Path('CHANGELOG.md').read_text(encoding='utf-8') if pathlib.Path('CHANGELOG.md').exists() else ''
+          m = re.search(rf'^##\s*\[?{re.escape(tag)}\]?[^\n]*\n(.*?)(?=^##\s|\Z)', cl, re.M | re.S)
+          body = m.group(1).strip() if m else f'研集工作台 {tag} Windows 64 位安装包。'
+          notes = f'''## 研集工作台 {tag}\n\n{body}\n\n---\n\n### 安装与校验\n- 下载附件 `Yanji-Workbench-{ver}-Windows-x64-Setup.exe` 双击安装（无需安装 Python），安装完成后双击桌面「研集工作台」启动。\n- 下载 `SHA256SUMS.txt` 核对安装包完整性。安装程序未配置代码签名，Windows 可能提示未知发布者。\n- 本机离线运行，首次安装为空资料库，不包含任何业务原件或标注。\n'''
+          pathlib.Path('release-out/RELEASE_NOTES.md').write_text(notes, encoding='utf-8')
+          "
+
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
@@ -90,9 +113,10 @@ jobs:
           path: |
             release-out/Yanji-Workbench-${{ steps.meta.outputs.version }}-Windows-x64-Setup.exe
             release-out/SHA256SUMS.txt
+            release-out/RELEASE_NOTES.md
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.meta.outputs.publish == 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -101,12 +125,16 @@ jobs:
           $ver = "${{ steps.meta.outputs.version }}"
           $exe = "release-out/Yanji-Workbench-$ver-Windows-x64-Setup.exe"
           $sha = "release-out/SHA256SUMS.txt"
-          $exists = $false
-          try { gh release view $tag | Out-Null; $exists = $true } catch { $exists = $false }
+          $notes = "release-out/RELEASE_NOTES.md"
+          $ErrorActionPreference = 'Continue'
+          gh release view $tag *> $null
+          $exists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = 'Stop'
           if ($exists) {
+            gh release edit $tag --title "研集工作台 $tag" --notes-file $notes
             gh release upload $tag $exe $sha --clobber
           } else {
             gh release create $tag $exe $sha `
               --title "研集工作台 $tag" `
-              --notes "自动化构建发布的 Windows 64 位安装包。安装前请核对 SHA256SUMS.txt，完整变更见 CHANGELOG.md。"
+              --notes-file $notes
           }

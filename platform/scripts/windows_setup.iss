@@ -10,9 +10,11 @@
 
 [Setup]
 AppId={{9D7AE26C-DDF7-4397-BC85-C19A546DA635}
-AppName=鐮旈泦宸ヤ笟璁捐璧勬枡宸ヤ綔鍙?AppVersion={#AppVersion}
-AppPublisher=鐮旈泦椤圭洰缁?DefaultDirName={localappdata}\Programs\YanjiWorkbench
-DefaultGroupName=鐮旈泦
+AppName=研集工业设计资料工作台
+AppVersion={#AppVersion}
+AppPublisher=研集项目组
+DefaultDirName={localappdata}\Programs\YanjiWorkbench
+DefaultGroupName=研集
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -24,20 +26,19 @@ WizardStyle=modern
 UninstallDisplayIcon={app}\Yanji.exe
 
 [Languages]
-Name: "chinesesimp"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+Name: "default"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "desktopicon"; Description: "鍒涘缓妗岄潰蹇嵎鏂瑰紡"; GroupDescription: "蹇嵎鏂瑰紡锛?
+Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "快捷方式："
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\鐮旈泦宸ヤ綔鍙?; Filename: "{app}\Yanji.exe"
-Name: "{group}\瀹夎涓庝娇鐢ㄨ鏄?; Filename: "{app}\_internal\Windows瀹夎涓庝娇鐢?md"
-Name: "{autodesktop}\鐮旈泦宸ヤ綔鍙?; Filename: "{app}\Yanji.exe"; Tasks: desktopicon
-Name: "{group}\鍗歌浇鐮旈泦宸ヤ綔鍙?; Filename: "{uninstallexe}"
+Name: "{group}\研集工作台"; Filename: "{app}\Yanji.exe"
+Name: "{group}\安装与使用说明"; Filename: "{app}\_internal\Windows安装与使用.md"
+Name: "{autodesktop}\研集工作台"; Filename: "{app}\Yanji.exe"; Tasks: desktopicon
+Name: "{group}\卸载研集工作台"; Filename: "{uninstallexe}"
 
 [Run]
-Filename: "{app}\Yanji.exe"; Description: "鎵撳紑鐮旈泦宸ヤ綔鍙?; Flags: nowait postinstall skipifsilent
-
+Filename: "{app}\Yanji.exe"; Description: "打开研集工作台"; Flags: nowait postinstall skipifsilent
