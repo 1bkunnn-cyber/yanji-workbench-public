@@ -25,3 +25,13 @@ def test_backup_preserves_existing_database(tmp_path):
 def test_instance_identity_depends_on_data_directory(tmp_path):
     assert desktop.identity(tmp_path / "one") == desktop.identity(Path(tmp_path / "one"))
     assert desktop.identity(tmp_path / "one") != desktop.identity(tmp_path / "two")
+
+
+def test_saved_data_directory_persists_and_overrides_default(monkeypatch, tmp_path):
+    monkeypatch.delenv("HAIER_PLATFORM_DATA", raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    custom = tmp_path / "D_drive" / "YanjiData"
+    saved = desktop.save_data_dir(custom)
+    assert saved == custom.resolve()
+    assert desktop.data_directory() == custom.resolve()
+    assert desktop.resolve_icon_path() is not None
