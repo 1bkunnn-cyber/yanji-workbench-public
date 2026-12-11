@@ -33,7 +33,10 @@ const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
       const page=await browser.newPage({acceptDownloads:true});
       page.on('requestfailed',r=>console.log('REQUEST FAILED',r.url(),r.failure()?.errorText));
       if(intercepted)await page.route('**/*',r=>r.continue());
-      await page.goto(base);await page.waitForFunction(()=>typeof S!=='undefined'&&S.data?.packages);
+      // Direct URLs start in a blank tab. Loading the library first and instantly
+      // navigating away cancels unrelated preview responses and tests browser
+      // navigation cancellation instead of the archive download.
+      if(button){await page.goto(base);await page.waitForFunction(()=>typeof S!=='undefined'&&S.data?.packages);await page.waitForLoadState('networkidle');}
       if(button)await page.evaluate(url=>{const b=document.createElement('button');b.id='integrity-download';b.textContent='下载完整性验证';b.style='position:fixed;top:10px;right:10px;z-index:99999';b.onclick=()=>triggerDownload(url);document.body.append(b);},built.download_url);
       const event=page.waitForEvent('download',{timeout:10000});event.catch(()=>{});
       try {
