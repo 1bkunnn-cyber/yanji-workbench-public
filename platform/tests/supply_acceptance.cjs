@@ -23,8 +23,7 @@ function makePng(w = 240, h = 180) {
 }
 
 (async () => {
-  const base = process.env.TEST_BASE_URL || 'http://127.0.0.1:8891';
-  assert(new URL(base).port === '8891', 'Acceptance must run against isolated port 8891');
+  const base = require('./isolated_base.cjs')();
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'supply-acc-'));
   const browser = await chromium.launch({ headless: true, executablePath: process.env.EDGE_PATH });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
@@ -34,7 +33,7 @@ function makePng(w = 240, h = 180) {
     await page.goto(base, { waitUntil: 'networkidle' });
 
     // Scenario A: Historical Fridge Case (95 files) — object reuse, text + image evidence, export
-    await page.locator('.package-card', { hasText: '示例冰箱设计资料' }).first().click();
+    await page.locator('.package-card', { hasText: '海尔多门冰箱设计资料' }).first().click();
     await page.waitForFunction(() => typeof S !== 'undefined' && S.assets?.length === 95);
     await page.waitForFunction(() => document.querySelector('#annotationPane')?.dataset?.assetId);
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Overflow at 1440px');

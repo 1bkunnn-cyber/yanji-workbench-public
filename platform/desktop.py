@@ -14,7 +14,7 @@ from tkinter import filedialog, messagebox
 from urllib.request import urlopen
 import webbrowser
 
-from werkzeug.serving import make_server
+from local_server import LocalServer
 
 import app as webapp
 
@@ -147,7 +147,7 @@ def main() -> None:
         def desktop_instance():
             return {"instance": marker}
 
-        server = make_server("127.0.0.1", port, flask_app, threaded=True)
+        server = LocalServer(flask_app, port)
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
 

@@ -3,8 +3,7 @@ const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 
 (async () => {
-  const base = process.env.TEST_BASE_URL || 'http://127.0.0.1:8891';
-  assert(new URL(base).port === '8891', 'Run against isolated port 8891');
+  const base = require('./isolated_base.cjs')();
   const browser = await chromium.launch({ headless: true, executablePath: process.env.EDGE_PATH });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const errors = [];

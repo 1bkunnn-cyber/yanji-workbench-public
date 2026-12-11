@@ -1,5 +1,7 @@
 # 开源组件与来源
 
+2026-12-11升级保持以下产品组件固定版本，不增加运行依赖。`static/supply/document_adapter.js`为本项目适配代码；位置/引文/上下文组合参考Hypothesis锚点设计，没有复制其客户端代码。LabelU Image 1.5.2（包声明Apache-2.0）、Docling 2.64.0（代码MIT）、MinerU 2.5.4（包声明AGPL-3.0）的试验环境、模型及第三方分发文件位于独立验证目录，不随产品打包。它们的代码许可不代替模型工件许可核对；实际采用决策和局限见《研集升级技术设计与验收矩阵-20261211》。
+
 Windows 安装版由 PyInstaller 6.16.0 和 Inno Setup 7.1.1 构建；它们是构建工具，不随安装包作为独立开发工具提供。安装包保留此说明、前端组件许可文件及打包的 Python 依赖元数据和许可文件。PyMuPDF 为 AGPL-3.0 / 商业双许可，使用和分发时应遵守适用许可。
 
 核对日期：2026-11-26。以下版本来自本机实际安装元数据及固定下载文件，不声称是各项目的最新版本。业务页面和数据流程为本项目实现，当前未安装或接入完整Label Studio/CVAT服务。
@@ -37,3 +39,7 @@ V0.3.1本地接入 `pdfjs-dist 3.11.174`（`static/vendor/pdfjs/{pdf.min.js, pdf
 后续打包或对外分发时需随实际使用版本保留版权与许可声明；其中PyMuPDF按其AGPL条款或商业授权安排处理。不能将整个项目描述为“全部组件MIT”。当前没有替用户选定对外分发许可。
 
 开发验证使用pytest 7.3.1、Playwright及本机Microsoft Edge；不参与产品运行。GitHub项目调研另见 `平台文档/前期调研/GitHub项目调研_工艺数据标注.md`。
+
+本轮采用 `Waitress 3.0.2`（Zope Public License 2.1），用于命令行和 Windows 安装版的本机 HTTP 服务。固定依赖见 requirements.txt；安装包随 waitress 发行元数据保留许可证原文。其 Windows 支持及文件响应机制用于解决真实大包在原服务路径出现的间歇性传输错位，不改变业务接口、数据契约或监听地址。
+
+2026-11-28业务规则与交付优化参考了[Label Studio数据模型](https://github.com/HumanSignal/label-studio/blob/develop/label_studio/tasks/models.py)中候选与人工标注分离、[CVAT备份边界](https://docs.cvat.ai/docs/dataset_management/backup/)及[Frictionless资源描述](https://datapackage.org/standard/data-resource/)中的路径、字节数、哈希思想。本轮未复制这些项目源码、未捆绑其服务或新增运行依赖；研集交付契约为自身扩展，不宣称已获得Frictionless完整规范认证。

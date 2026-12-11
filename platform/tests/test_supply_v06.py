@@ -169,6 +169,47 @@ def test_table_batch_candidates_and_batch_resolve(v06_client):
     assert len(recs) == 2
 
 
+def test_batch_mapping_rejects_unknown_sheet_and_preserves_zero(v06_client):
+    import openpyxl
+
+    client, headers, pid, _ = v06_client
+    workbook = openpyxl.Workbook()
+    workbook.active.title = "参数"
+    workbook.active.append(["数值"])
+    workbook.active.append([0])
+    data = io.BytesIO()
+    workbook.save(data)
+    data.seek(0)
+    upload = client.post(f"/api/packages/{pid}/files", data={"files": (data, "zero.xlsx"), "paths": '["zero.xlsx"]'}, headers=headers)
+    assert upload.status_code == 201
+    aid = upload.get_json()["assets"][0]["id"]
+    url = f"/api/v04/assets/{aid}/table-batch-candidates"
+    payload = {"record_kind": "property", "column_map": {"param_value": 0}}
+    invalid = client.post(url, json={**payload, "sheet_id": "missing"}, headers=headers)
+    assert invalid.status_code == 400
+    result = client.post(url, json=payload, headers=headers)
+    assert result.status_code == 201
+    candidate = result.get_json()["created"][0]
+    assert candidate["proposed_content"]["param_value"] == "0"
+
+
+def test_table_formula_and_units_survive_parse_and_candidate_mapping(v06_client):
+    import openpyxl
+    client, headers, pid, _ = v06_client
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["数值", "单位", "条件"])
+    ws.append(["=1+1", "mm", "20℃"])
+    data = io.BytesIO(); wb.save(data); data.seek(0)
+    result = client.post(f"/api/packages/{pid}/files", data={"files": (data, "formula.xlsx"), "paths": '["formula.xlsx"]'}, headers=headers)
+    aid = result.get_json()["assets"][0]["id"]
+    detail = client.get(f"/api/assets/{aid}").get_json()
+    assert detail["table_data"][0]["rows"][0][0] == "=1+1"
+    assert detail["table_data"][0]["cell_formulas"]["1:0"] == "=1+1"
+    candidate = client.post(f"/api/v04/assets/{aid}/table-batch-candidates", json={"column_map": {"param_value": 0, "param_unit": 1, "condition": 2}}, headers=headers).get_json()["created"][0]
+    assert candidate["proposed_content"]["params"] == [{"name": "参数", "value": "=1+1", "unit": "mm", "condition": "20℃"}]
+
+
 def test_object_relations_crud_and_export(v06_client):
     client, headers, pid, _ = v06_client
     o1 = client.post(f"/api/v04/packages/{pid}/objects", json={"name": "门体V2"}, headers=headers).get_json()["object"]

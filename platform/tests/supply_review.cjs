@@ -3,8 +3,7 @@ const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 
 (async () => {
-  const base = process.env.TEST_BASE_URL || 'http://127.0.0.1:8891';
-  assert(new URL(base).port === '8891', 'Run against isolated port 8891');
+  const base = require('./isolated_base.cjs')();
   const browser = await chromium.launch({ headless: true, executablePath: process.env.EDGE_PATH });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const errors = [];
@@ -39,11 +38,30 @@ const assert = require('node:assert/strict');
 
     // 2. Open delivery entry "3. 待确认与交付", extract candidates, accept first with note edit
     await page.locator('[data-v04-entry="delivery"]').click();
+    await page.locator('details:has(#v04ExtractCandsBtn) summary').click();
     await page.locator('#v04ExtractCandsBtn').click();
     await page.locator('[data-cand-act^="accepted:"]').first().waitFor();
+    const reviewScroll = await page.locator('#previewPane').evaluate(el => { el.scrollTop = 160; return el.scrollTop; });
+    await page.evaluate(() => document.querySelector('[data-jump-ev]').click());
+    await page.locator('#v04TabulatorHost').waitFor();
+    await page.locator('[data-v04-entry="delivery"]').click();
+    await page.locator('[data-cand-act^="accepted:"]').first().waitFor();
+    assert.equal(await page.locator('#previewPane').evaluate(el => el.scrollTop), reviewScroll);
     await page.locator('[data-cand-note]').first().fill('确认仅限前装饰条');
     await page.locator('[data-cand-act^="accepted:"]').first().click();
     await page.waitForFunction(() => document.querySelectorAll('[data-cand-act^="accepted:"]').length === 1);
+    await page.getByText('人工采纳结果 · 待核实', { exact: true }).waitFor();
+    assert.match(await page.locator('[data-cand-id]').first().innerText(), /确认仅限前装饰条/);
+    await page.locator('[data-cand-act^="deferred:"]').click();
+    await page.getByText(/已暂缓 · v/).waitFor();
+    assert.equal(await page.locator('[data-cand-act^="accepted:"]').count(), 1, 'Deferred candidate remains actionable');
+    await page.locator('[data-cand-act^="rejected:"]').click();
+    await page.getByText(/已拒绝 · v/).waitFor();
+    await page.locator('details:has(#v04ExtractCandsBtn) summary').click();
+    await page.route('**/api/v04/assets/*/extract-candidates', route => route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"技术验收：提取失败"}' }));
+    await page.locator('#v04ExtractCandsBtn').click();
+    await page.locator('#toast').filter({ hasText: '失败 1 份' }).waitFor();
+    assert(await page.locator('#v04ExtractCandsBtn').isEnabled());
 
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({ ok: true, checks: ['distinct design_intent & expert_judgement cards', 'candidate extract & edit accept in UI'] }));

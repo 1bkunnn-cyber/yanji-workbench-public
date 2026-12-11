@@ -30,7 +30,7 @@ def png(color=(30, 80, 120), size=(240, 180)) -> bytes:
 
 
 def create_pkg(client, name="V04测试资料包", **extra) -> str:
-    payload = {"name": name, "brand": "示例品牌", "category": "冰箱", "source": "测试输入", **extra}
+    payload = {"name": name, "brand": "海尔", "category": "冰箱", "source": "测试输入", **extra}
     return client.post("/api/packages", json=payload).get_json()["package"]["id"]
 
 

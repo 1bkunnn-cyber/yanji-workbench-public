@@ -840,6 +840,8 @@ class SupplyStore:
                 return {"candidate": self._row_to_candidate(cand), "record": rec}
             if cand["revision"] != rev:
                 raise Conflict("候选状态已被更新，请刷新后重试")
+            if cand["accepted_record_id"]:
+                raise Conflict("候选已生成正式记录，请在原记录中更正，避免重复采纳")
             created_rec = None
             accepted_rec_id = cand["accepted_record_id"]
             if decision == "accepted":
@@ -1120,7 +1122,9 @@ class SupplyStore:
         if not sheets:
             raise ValueError("该文件暂无可映射的结构化表格数据")
         sheet_id = str(payload.get("sheet_id", "") or "").strip()
-        sheet = next((s for i, s in enumerate(sheets) if (s.get("sheet_id") or f"sheet-{i}") == sheet_id or s.get("name") == sheet_id), sheets[0])
+        sheet = next((s for i, s in enumerate(sheets) if (s.get("sheet_id") or f"sheet-{i}") == sheet_id or s.get("name") == sheet_id), None) if sheet_id else sheets[0]
+        if sheet is None:
+            raise ValueError("指定工作表不存在，请重新选择来源工作表")
         actual_sid = sheet.get("sheet_id") or f"sheet-{sheets.index(sheet)}"
         record_kind = str(payload.get("record_kind", "property") or "property").strip()
         if record_kind not in RECORD_KINDS or record_kind == "legacy":
@@ -1145,7 +1149,7 @@ class SupplyStore:
             except (TypeError, ValueError):
                 return ""
             if 0 <= ci < len(row):
-                return str(row[ci] or "").strip()
+                return str(row[ci] if row[ci] is not None else "").strip()
             return ""
 
         created: list[dict] = []
@@ -1161,7 +1165,7 @@ class SupplyStore:
                 if row_filter and ri not in row_filter:
                     continue
                 row = rows[ri]
-                if not any(str(x or "").strip() for x in row):
+                if not any(str(x if x is not None else "").strip() for x in row):
                     continue
                 obj_name = cell(row, "object_name")
                 oid = ""
@@ -1218,7 +1222,7 @@ class SupplyStore:
                     content["summary"] = cell(row, "summary") or cell(row, "note") or f"{content['stage']}：{content['verdict']}"
                 else:
                     summary = cell(row, "summary") or cell(row, "note") or "；".join(
-                        f"{headers[ci]}:{row[ci]}" for ci in range(min(len(headers), len(row))) if str(row[ci] or "").strip()
+                        f"{headers[ci]}:{row[ci]}" for ci in range(min(len(headers), len(row))) if str(row[ci] if row[ci] is not None else "").strip()
                     )
                     content["summary"] = summary[:400]
                     if cell(row, "explanation"):
@@ -1229,7 +1233,7 @@ class SupplyStore:
                 trimmed_idx = h_row + 1 + ri
                 orig_idx = raw_indices[trimmed_idx] if trimmed_idx < len(raw_indices) else trimmed_idx
                 line_preview = "；".join(
-                    f"{headers[ci]}:{row[ci]}" for ci in range(min(len(headers), len(row))) if str(row[ci] or "").strip()
+                    f"{headers[ci]}:{row[ci]}" for ci in range(min(len(headers), len(row))) if str(row[ci] if row[ci] is not None else "").strip()
                 )[:300]
                 loc = {
                     "sheet_id": actual_sid,

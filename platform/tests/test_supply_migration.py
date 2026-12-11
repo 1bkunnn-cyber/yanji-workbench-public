@@ -37,7 +37,7 @@ def _seed_legacy_workspace(data_dir: Path) -> tuple[str, str, str, str]:
     c = app.test_client()
     token = c.get("/api/state").get_json()["csrf_token"]
     c.environ_base["HTTP_X_WORKSPACE_TOKEN"] = token
-    pid = c.post("/api/packages", json={"name": "旧版测试包", "brand": "示例品牌", "category": "冰箱"}).get_json()["package"]["id"]
+    pid = c.post("/api/packages", json={"name": "旧版测试包", "brand": "海尔", "category": "冰箱"}).get_json()["package"]["id"]
 
     # Asset 1 (V1): has fields, 4 region shapes, kansei_eval, relations, manual page, and checked=True
     a1 = upload_bytes(c, pid, "front.png", png())["id"]

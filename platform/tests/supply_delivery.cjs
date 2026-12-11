@@ -6,8 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 (async () => {
-  const base = process.env.TEST_BASE_URL || 'http://127.0.0.1:8891';
-  assert(new URL(base).port === '8891', 'Run against isolated port 8891');
+  const base = require('./isolated_base.cjs')();
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'supply-v04-dl-'));
   const browser = await chromium.launch({ headless: true, executablePath: process.env.EDGE_PATH });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
@@ -34,7 +33,7 @@ const path = require('node:path');
     await page.locator('#v04RecordForm button[type="submit"]').click();
     await page.locator('.v04-rec-card').first().waitFor();
 
-    await page.locator('[data-w-action="export-dialog"]').click();
+    await page.locator('.package-summary a[href*="/export?"]').click();
     await page.locator('#v04ExpSummary[data-ready="1"]').waitFor();
     const dlPromise = page.waitForEvent('download', { timeout: 30000 });
     await page.locator('#v04ExportForm button[type="submit"]').click();
@@ -45,6 +44,13 @@ const path = require('node:path');
     const buf = await fs.readFile(outZip);
     assert(buf.length > 500);
     assert.equal(buf[0], 0x50); assert.equal(buf[1], 0x4b);
+
+    const packageId = await page.evaluate(() => S.package.id);
+    await page.locator('[data-nav="data"]').click();
+    await page.locator(`#main a[href="/api/packages/${packageId}/export?originals=0"]`).click();
+    await page.locator('#v04ExpSummary[data-ready="1"]').waitFor();
+    assert.equal(await page.locator('#v04ExpOrig').isChecked(), false);
+    await page.locator('[data-close="v04ExportDialog"]').first().click();
 
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({ ok: true, zip_bytes: buf.length }));

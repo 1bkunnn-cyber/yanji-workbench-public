@@ -28,7 +28,7 @@ def _upload(c, pid, name, data=b"hello"):
 
 def test_one_object_links_image_text_and_table(v04_client):
     c, _, _ = v04_client
-    pid = c.post("/api/packages", json={"name": "对象关联包", "brand": "示例品牌", "category": "冰箱"}).get_json()["package"]["id"]
+    pid = c.post("/api/packages", json={"name": "对象关联包", "brand": "海尔", "category": "冰箱"}).get_json()["package"]["id"]
     from conftest import png
 
     img_aid = _upload(c, pid, "part.png", png())

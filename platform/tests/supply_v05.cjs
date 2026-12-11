@@ -2,8 +2,7 @@ const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 
 (async () => {
-  const base = process.env.TEST_BASE_URL || 'http://127.0.0.1:8891';
-  assert.equal(new URL(base).port, '8891');
+  const base = require('./isolated_base.cjs')();
   const browser = await chromium.launch({ headless: true, executablePath: process.env.EDGE_PATH });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const errors = [];
@@ -40,6 +39,7 @@ const assert = require('node:assert/strict');
     await page.locator('[data-v04-history]').first().click();
     await page.getByText('复核原文', { exact: false }).first().waitFor();
     await page.locator('[data-v04-entry="delivery"]').click();
+    await page.locator('#v05RelationDetails summary').click();
     await page.locator('#v05RelationForm [name="from_asset_id"]').selectOption({ label: 'input.txt · V1' });
     await page.locator('#v05RelationForm [name="to_asset_id"]').selectOption({ label: 'design.txt · V1' });
     await page.locator('#v05RelationForm [name="note"]').fill('版本待确认');

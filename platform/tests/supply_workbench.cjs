@@ -20,8 +20,7 @@ function makePng(w = 240, h = 180) {
 }
 
 (async () => {
-  const base = process.env.TEST_BASE_URL || 'http://127.0.0.1:8891';
-  assert(new URL(base).port === '8891', 'Run against isolated port 8891');
+  const base = require('./isolated_base.cjs')();
   const browser = await chromium.launch({ headless: true, executablePath: process.env.EDGE_PATH });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const errors = [];
@@ -74,6 +73,10 @@ function makePng(w = 240, h = 180) {
     await page.locator('#v04TabulatorHost.tabulator').waitFor();
     await page.locator('#v04HeaderRowSelect').selectOption('1');
     await page.locator('#v04ApplyHeaderBtn').click();
+    await page.locator('.v06-batch-map summary').click();
+    await page.locator('#v06TableBatchForm [name="material"]').selectOption('1');
+    assert.match(await page.locator('#v06MappingPreview').innerText(), /ABS/);
+    await page.locator('.v06-batch-map summary').click();
     await page.locator('#v04TabulatorHost .tabulator-row .button').first().click();
     await page.locator('.v04-selection-banner').waitFor();
     await page.locator('#v04RecordForm [name="param_name"]').fill('壁厚');

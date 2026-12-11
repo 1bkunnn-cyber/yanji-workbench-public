@@ -42,6 +42,7 @@ const { execFileSync } = require('node:child_process');
       // Verify ZIP magic PK\x03\x04
       const head = await fs.readFile(savePath);
       assert.equal(head[0], 0x50); assert.equal(head[1], 0x4b);
+      execFileSync(process.env.TEST_PYTHON || 'D:/Anaconda/python.exe', ['-c', 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None', savePath]);
     }
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({ ok: true, downloads_verified: 3 }));

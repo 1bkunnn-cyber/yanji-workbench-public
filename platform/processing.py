@@ -593,22 +593,34 @@ class Processor:
             import openpyxl
             default_header = int(asset.get("table_header_row") or 0)
             sheet_headers = json.loads(asset.get("table_headers_json") or "{}")
-            with source.open("rb") as source_stream:
+            with source.open("rb") as source_stream, source.open("rb") as formula_stream:
                 workbook = openpyxl.load_workbook(source_stream, read_only=True, data_only=True)
+                formula_book = openpyxl.load_workbook(formula_stream, read_only=True, data_only=False)
                 try:
                     sections = []
                     for si, sheet in enumerate(list(workbook)[:12]):
                         sheet_id = f"sheet-{si}"
                         raw_rows = [[str(v) if v is not None else "" for v in row] for row in sheet.iter_rows(max_row=200, max_col=30, values_only=True)]
+                        formulas = {}
+                        for ri, row in enumerate(formula_book.worksheets[si].iter_rows(max_row=200, max_col=30, values_only=True)):
+                            for ci, value in enumerate(row):
+                                if isinstance(value, str) and value.startswith("="):
+                                    formulas[f"{ri}:{ci}"] = value
+                                    # openpyxl does not evaluate formulas. Preserve the original expression
+                                    # when Excel has not supplied a cached result, rather than silently blanking it.
+                                    if ri < len(raw_rows) and ci < len(raw_rows[ri]) and raw_rows[ri][ci] == "":
+                                        raw_rows[ri][ci] = value
                         rows = [" | ".join(r) for r in raw_rows]
                         sections.append(f"工作表：{sheet.title}\n" + "\n".join(rows))
                         hr = int(sheet_headers.get(sheet_id, sheet_headers.get(sheet.title, default_header)))
                         built = build_table_sheet(sheet.title, raw_rows, header_row=hr, sheet_id=sheet_id)
+                        built["cell_formulas"] = formulas
                         if built["raw_rows"]:
                             table_data.append(built)
                     text = "\n\n".join(sections)
                 finally:
                     workbook.close()
+                    formula_book.close()
             message = "已提取工作表结构化表格与文本（支持任意行设为表头及按行映射对象）"
         elif ext in {".csv", ".tsv"}:
             data = source.read_bytes()[:1_000_000]

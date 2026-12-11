@@ -37,6 +37,15 @@ window.AnnotationCanvas = class AnnotationCanvas {
   }
 
   async load(page, regions, relations = [], comments = []) {
+    const version = this.loadVersion = (this.loadVersion || 0) + 1;
+    this.loading = true;
+    this.cancelDrawing();
+    const im = new Image();
+    const ready = new Promise((resolve, reject) => { im.onload = resolve; im.onerror = reject; });
+    im.src = page.url;
+    try { await ready; }
+    catch (error) { if (version === this.loadVersion) this.loading = false; throw error; }
+    if (this.destroyed || version !== this.loadVersion) return;
     this.page = page;
     this.regions = structuredClone(regions || []);
     this.relations = structuredClone(relations || []);
@@ -44,11 +53,8 @@ window.AnnotationCanvas = class AnnotationCanvas {
     this.history = [];
     this.future = [];
     this.linkStart = null;
-    const im = new Image();
-    const ready = new Promise((resolve, reject) => { im.onload = resolve; im.onerror = reject; });
-    im.src = page.url;
-    await ready;
-    if (this.destroyed) return;
+    this.loading = false;
+    this.image?.destroy();
     this.width = im.naturalWidth;
     this.height = im.naturalHeight;
     this.image = new Konva.Image({ image: im, width: this.width, height: this.height, name: 'source' });
@@ -262,7 +268,7 @@ window.AnnotationCanvas = class AnnotationCanvas {
   }
 
   start(e) {
-    if (!this.image || (e.evt.button !== undefined && e.evt.button !== 0)) return;
+    if (!this.image || this.loading || (e.evt.button !== undefined && e.evt.button !== 0)) return;
     if (this.tool === 'select') {
       if (e.target === this.image || e.target === this.stage) this.select(null);
       return;

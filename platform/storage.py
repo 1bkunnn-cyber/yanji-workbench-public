@@ -726,6 +726,16 @@ class Store:
                 raise Conflict("资料已被修改，请刷新后对比并重新保存")
             old_ann = json.loads(old["annotation_json"]) if old["annotation_json"] else {}
             old_regions = {r["id"]: r for r in old_ann.get("regions", []) if isinstance(r, dict) and "id" in r}
+            # Supply records depend on the saved anchor, not merely on its reusable region ID.
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='supply_evidence'").fetchone():
+                from supply_rules import GEOMETRY_KEYS, invalidate_evidence_records
+                new_regions = {r["id"]: r for r in data["regions"]}
+                keys = (*GEOMETRY_KEYS, "page_id", "object_id")
+                changed_ids = {rid for rid, region in old_regions.items()
+                               if rid not in new_regions or any(region.get(k) != new_regions[rid].get(k) for k in keys)}
+                affected = [r["id"] for r in db.execute("SELECT id,locator_json FROM supply_evidence WHERE asset_id=? AND locator_kind='region'", (aid,))
+                            if json.loads(r["locator_json"]).get("region_id") in changed_ids]
+                invalidate_evidence_records(db, affected, "来源区域变化或删除，需重新核实")
             removed_ids = set(old_regions) - new_region_ids
             if removed_ids:
                 stamp = now()

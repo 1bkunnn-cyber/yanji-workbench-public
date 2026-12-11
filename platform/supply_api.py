@@ -238,7 +238,7 @@ def create_supply_blueprint(store: Store, supply: SupplyStore) -> Blueprint:
         rec = supply.get_export_record(export_id)
         if time.time() > float(rec["expires_at"]) or not Path(rec["file_path"]).is_file():
             return jsonify(error="导出快照已过期或已清理，请重新生成预览并导出"), 410
-        return send_export_file(Path(rec["file_path"]), f"研集供数交付-v04-{rec['package_id'][:8]}.zip")
+        return send_export_file(Path(rec["file_path"]), f"海尔供数交付-v04-{rec['package_id'][:8]}.zip")
 
     # ---------- V0.6: Table batch candidates, batch resolve, object relations, local LLM & research IAA ----------
 

@@ -14,6 +14,16 @@ from storage import Store, relative_name, uid
 EXPORT_TTL_SECONDS = 1800
 
 
+def _write_archive_file(archive: zipfile.ZipFile, source: Path, name: str) -> str:
+    """Hash the bytes actually archived, avoiding a hash-then-reopen race."""
+    digest = hashlib.sha256()
+    with source.open("rb") as stream, archive.open(name, "w", force_zip64=True) as target:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+            target.write(block)
+    return digest.hexdigest()
+
+
 def prune_stale_exports(export_dir: Path, max_age_seconds: int = EXPORT_TTL_SECONDS) -> None:
     if not export_dir.is_dir():
         return
@@ -59,23 +69,18 @@ def build_legacy_export(
                     public_page["preview_in_archive"] = None
                     if preview.is_file():
                         preview_name = "previews/" + page["id"] + (".png" if preview.suffix.lower() == ".png" else ".jpg")
-                        archive.write(preview, preview_name)
+                        preview_hash = _write_archive_file(archive, preview, preview_name)
                         public_page["preview_in_archive"] = preview_name
-                        public_page["sha256"] = hashlib.sha256(preview.read_bytes()).hexdigest()
+                        public_page["sha256"] = preview_hash
                     row["pages"].append(public_page)
                 row["original_in_archive"] = None
                 if include_originals:
                     source = Path(value["storage_path"])
                     if not source.is_file():
                         raise ValueError(f"原件不可用：{value['filename']}；请补交后导出")
-                    digest = hashlib.sha256()
-                    with source.open("rb") as source_stream:
-                        for block in iter(lambda: source_stream.read(1024 * 1024), b""):
-                            digest.update(block)
-                    if digest.hexdigest() != value["sha256"]:
-                        raise ValueError(f"原件已改变：{value['filename']}；请作为新版本重新导入")
                     internal = "originals/" + value["id"] + "/" + relative_name(value["relative_path"])
-                    archive.write(source, internal)
+                    if _write_archive_file(archive, source, internal) != value["sha256"]:
+                        raise ValueError(f"原件已改变：{value['filename']}；请作为新版本重新导入")
                     row["original_in_archive"] = internal
                 records.append(row)
             comments = [c for c in store.package_comments(pid) if c["asset_id"] in exported_ids]
@@ -129,18 +134,30 @@ def compare_v04_exports(supply, pid: str, before: str, after: str) -> dict:
 
 
 def _export_snapshot_signature(db, pid: str) -> str:
-    pkg_upd = db.execute("SELECT updated FROM packages WHERE id=?", (pid,)).fetchone()["updated"]
-    a_state = db.execute("SELECT count(*), coalesce(max(updated),''), coalesce(sum(revision),0) FROM assets WHERE package_id=?", (pid,)).fetchone()
-    o_state = db.execute("SELECT count(*), coalesce(max(updated),''), coalesce(sum(revision),0) FROM supply_objects WHERE package_id=?", (pid,)).fetchone()
-    r_state = db.execute("SELECT count(*), coalesce(max(updated),''), coalesce(sum(revision),0) FROM supply_records WHERE package_id=?", (pid,)).fetchone()
-    e_state = db.execute("SELECT count(*), coalesce(max(updated),''), coalesce(sum(revision),0) FROM supply_evidence WHERE package_id=?", (pid,)).fetchone()
-    rel_state = db.execute("SELECT count(*), coalesce(max(updated),''), coalesce(sum(revision),0) FROM supply_relations WHERE package_id=?", (pid,)).fetchone()
-    progress_state = db.execute("SELECT count(*), coalesce(max(updated),''), coalesce(sum(revision),0) FROM supply_asset_progress WHERE package_id=?", (pid,)).fetchone()
-    raw = json.dumps([pkg_upd, tuple(a_state), tuple(o_state), tuple(r_state), tuple(e_state), tuple(rel_state), tuple(progress_state)], ensure_ascii=False)
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
+    # Content hashes also cover changes within the same timestamp and tables without revisions.
+    digest = hashlib.sha256()
+    queries = [("packages", "SELECT * FROM packages WHERE id=?")]
+    queries += [(table, f"SELECT * FROM {table} WHERE package_id=? ORDER BY {order}")
+                for table, order in (("assets", "id"), ("supply_objects", "id"),
+                    ("supply_records", "id"), ("supply_evidence", "id"),
+                    ("supply_relations", "id"), ("supply_asset_progress", "asset_id"),
+                    ("supply_candidates", "id"), ("comments", "id"), ("supply_history", "id"))]
+    queries += [("pages", "SELECT * FROM pages WHERE asset_id IN (SELECT id FROM assets WHERE package_id=?) ORDER BY id"),
+                ("record_evidence", "SELECT * FROM supply_record_evidence WHERE record_id IN (SELECT id FROM supply_records WHERE package_id=?) ORDER BY record_id,evidence_id")]
+    for table, query in queries:
+        digest.update((table + "\n").encode())
+        for row in db.execute(query, (pid,)):
+            digest.update((json.dumps(dict(row), sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8"))
+    return digest.hexdigest()
 
 
 def preview_v04_export(store: Store, supply, pid: str, payload: dict) -> dict:
+    from supply_snapshot import frozen_supply
+    with frozen_supply(store, supply) as (view, domain):
+        return _preview_v04_export(view, domain, pid, payload)
+
+
+def _preview_v04_export(store: Store, supply, pid: str, payload: dict) -> dict:
     """Compute finite dependency closure and snapshot signature before generating ZIP."""
     package = store.package(pid)
     scope = str(payload.get("scope", "all") or "all").strip()
@@ -227,8 +244,8 @@ def preview_v04_export(store: Store, supply, pid: str, payload: dict) -> dict:
     selected_relations = [r for r in all_relations if r["from_asset_id"] in final_asset_ids and r["to_asset_id"] in final_asset_ids]
     excluded_relations = sum(1 for r in all_relations if (r["from_asset_id"] in final_asset_ids) != (r["to_asset_id"] in final_asset_ids))
     selected_ev_ids = {e["id"] for e in selected_evs}
-    for rel in selected_relations:
-        for eid in rel.get("evidence_ids", []):
+    for item in [*selected_relations, *(c for c in all_cands if c["asset_id"] in final_asset_ids)]:
+        for eid in item.get("evidence_ids", []):
             if eid in ev_map and eid not in selected_ev_ids:
                 selected_evs.append(ev_map[eid])
                 selected_ev_ids.add(eid)
@@ -283,6 +300,13 @@ def preview_v04_export(store: Store, supply, pid: str, payload: dict) -> dict:
 
 
 def build_v04_export(store: Store, supply, pid: str, preview_id: str, snapshot_revision: str, ttl_seconds: int = 86400) -> dict:
+    from supply_snapshot import frozen_supply
+    with frozen_supply(store, supply) as (view, domain):
+        return _build_v04_export(view, domain, pid, preview_id, snapshot_revision, ttl_seconds, store, supply)
+
+
+def _build_v04_export(store: Store, supply, pid: str, preview_id: str, snapshot_revision: str,
+                      ttl_seconds: int, live_store: Store, live_supply) -> dict:
     """Materialize a persistent Schema 0.4 ZIP snapshot after validating snapshot_revision."""
     from storage import Conflict
 
@@ -337,8 +361,8 @@ def build_v04_export(store: Store, supply, pid: str, preview_id: str, snapshot_r
     if not is_full:
         ev_by_id = {e["id"]: e for e in all_evs}
         out_ev_ids = {e["id"] for e in out_evs}
-        for rel in out_relations:
-            for eid in rel.get("evidence_ids", []):
+        for item in [*out_relations, *out_cands]:
+            for eid in item.get("evidence_ids", []):
                 if eid in ev_by_id and eid not in out_ev_ids:
                     out_evs.append(ev_by_id[eid])
                     out_ev_ids.add(eid)
@@ -370,30 +394,27 @@ def build_v04_export(store: Store, supply, pid: str, preview_id: str, snapshot_r
                     public_page["preview_in_archive"] = None
                     if preview.is_file():
                         preview_name = "previews/" + page["id"] + (".png" if preview.suffix.lower() == ".png" else ".jpg")
-                        archive.write(preview, preview_name)
+                        preview_hash = _write_archive_file(archive, preview, preview_name)
                         public_page["preview_in_archive"] = preview_name
-                        public_page["sha256"] = hashlib.sha256(preview.read_bytes()).hexdigest()
+                        public_page["sha256"] = preview_hash
                     row["pages"].append(public_page)
                 row["original_in_archive"] = None
                 if include_originals:
                     source = Path(value["storage_path"])
                     if not source.is_file():
                         raise ValueError(f"原件不可用：{value['filename']}；请补交后导出")
-                    digest = hashlib.sha256()
-                    with source.open("rb") as source_stream:
-                        for block in iter(lambda: source_stream.read(1024 * 1024), b""):
-                            digest.update(block)
-                    if digest.hexdigest() != value["sha256"]:
-                        raise ValueError(f"原件已改变：{value['filename']}；请作为新版本重新导入")
                     internal = "originals/" + value["id"] + "/" + relative_name(value["relative_path"])
-                    archive.write(source, internal)
+                    if _write_archive_file(archive, source, internal) != value["sha256"]:
+                        raise ValueError(f"原件已改变：{value['filename']}；请作为新版本重新导入")
                     row["original_in_archive"] = internal
                 asset_entries.append(row)
 
             manifest = {
                 "schema_version": "0.4",
-                "platform_version": "0.6.0",
+                "platform_version": "0.6.2",
                 "export_id": export_id,
+                "delivery_contract": "yanji.delivery/1",
+                "hash_algorithm": "sha256",
                 "package": package,
                 "scope": pv["scope"],
                 "dependency_mode": pv["dependency_mode"],
@@ -417,7 +438,6 @@ def build_v04_export(store: Store, supply, pid: str, preview_id: str, snapshot_r
                 "notice": "V0.4 交付快照区分系统候选、历史迁移(legacy)与人工确认状态；不包含ZIP自动回灌承诺。",
                 "subset_warning": pv["subset_warning"],
             }
-            archive.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
             archive.writestr("assets.jsonl", "\n".join(json.dumps(x, ensure_ascii=False) for x in asset_entries))
             archive.writestr("objects.jsonl", "\n".join(json.dumps(x, ensure_ascii=False) for x in out_objs))
             archive.writestr("evidence.jsonl", "\n".join(json.dumps(x, ensure_ascii=False) for x in out_evs))
@@ -428,6 +448,14 @@ def build_v04_export(store: Store, supply, pid: str, preview_id: str, snapshot_r
             archive.writestr("candidates.jsonl", "\n".join(json.dumps(x, ensure_ascii=False) for x in out_cands))
             archive.writestr("comments.jsonl", "\n".join(json.dumps(x, ensure_ascii=False) for x in out_comments))
             archive.writestr("说明.txt", "V0.5 结构化供数快照（兼容 schema 0.4 并含扩展文件）。assets 中的 supply_progress 分别表示清点、可读性和专业核实；records 为当前记录，record_history 保存更正前快照及原因；relations 为资料间的业务对应，unreviewed 表示待确认。evidence 保存来源定位，candidates 是未经采纳的候选。manifest 列出范围和未随包的历史依据。快照不保证自动回灌；未确认内容不得视为量产事实或真实用户反馈。\n")
+            manifest["resources"] = []
+            for member in archive.infolist():
+                digest = hashlib.sha256()
+                with archive.open(member) as stream:
+                    for block in iter(lambda: stream.read(1024 * 1024), b""):
+                        digest.update(block)
+                manifest["resources"].append({"path": member.filename, "bytes": member.file_size, "sha256": digest.hexdigest()})
+            archive.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
         tmp_path.replace(out_path)
     except Exception:
         tmp_path.unlink(missing_ok=True)
@@ -435,8 +463,8 @@ def build_v04_export(store: Store, supply, pid: str, preview_id: str, snapshot_r
         raise
 
     expires_at = time.time() + ttl_seconds
-    supply.register_export_file(export_id, pid, preview_id, str(out_path), manifest, expires_at)
-    store.event("V0.4交付导出", pid, detail=f"{len(asset_entries)}文件/{len(out_recs)}记录 ({pv['dependency_mode']})")
+    live_supply.register_export_file(export_id, pid, preview_id, str(out_path), manifest, expires_at)
+    live_store.event("V0.4交付导出", pid, detail=f"{len(asset_entries)}文件/{len(out_recs)}记录 ({pv['dependency_mode']})")
     return {
         "export_id": export_id,
         "download_url": f"/api/v04/exports/{export_id}/download",

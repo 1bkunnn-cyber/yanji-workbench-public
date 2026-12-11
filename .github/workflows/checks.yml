@@ -1,7 +1,7 @@
 name: Source and regression checks
 on:
   push:
-    branches: [main, 'feat/**', 'fix/**', 'docs/**']
+    branches: [main, 'feat/**', 'fix/**', 'docs/**', 'codex/**']
   pull_request:
   workflow_dispatch:
 
@@ -40,12 +40,7 @@ jobs:
       - name: JavaScript syntax
         shell: pwsh
         run: |
-          $files = @(
-            'app.js','canvas.js','workspace.js',
-            'supply/api.js','supply/profiles.js','supply/records.js','supply/workbench.js',
-            'supply/tools/document.js','supply/tools/fallback.js','supply/tools/image.js','supply/tools/model.js','supply/tools/table.js'
-          )
-          foreach ($file in $files) {
-            node --check "platform/static/$file"
+          foreach ($file in Get-ChildItem platform/static -Recurse -Filter '*.js' | Where-Object { $_.FullName -notmatch '[\\/]vendor[\\/]' }) {
+            node --check $file.FullName
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
