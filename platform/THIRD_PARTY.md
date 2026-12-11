@@ -8,15 +8,15 @@ Windows 安装版由 PyInstaller 6.16.0 和 Inno Setup 7.1.1 构建；它们是�
 
 | 组件 | 实际版本 | 用途 | 上游声明 |
 |---|---|---|---|
-| [Flask](https://github.com/pallets/flask) | 2.2.2 | 本机HTTP服务 | BSD-3-Clause |
-| [Werkzeug](https://github.com/pallets/werkzeug) | 2.2.3 | Flask请求/响应与安全下载 | BSD-3-Clause |
+| [Flask](https://github.com/pallets/flask) | 3.1.3 | 本机HTTP服务 | BSD-3-Clause |
+| [Werkzeug](https://github.com/pallets/werkzeug) | 3.1.9 | Flask请求/响应与安全下载 | BSD-3-Clause |
 | [Konva](https://github.com/konvajs/konva) | 10.11.0 | 交互画布、框选和自由圈画 | MIT |
 | [PDF.js](https://github.com/mozilla/pdf.js) | 3.11.174 | 本地连续文档阅览、双页及可选中文本层 | Apache-2.0 |
 | [Tabulator](https://github.com/olifolkerd/tabulator) | 6.7.1 | 离线交互表格预览、列排序/筛选与行采用 | MIT |
 | [Online3DViewer](https://github.com/kovacsv/Online3DViewer) | 0.18.0 | 浏览器本地 3D 模型预览与当前视角截图 | MIT |
 | [Tagify](https://github.com/yairEO/tagify) | 4.39.0 | 文件/区域/批量标签输入、候选选择与标签编辑 | MIT风格文本含额外命名/库销售限制，保留上游完整原文 |
 | [Split.js](https://github.com/nathancahill/split) | 1.6.5 | 三栏面板拖动调整宽度 | MIT |
-| [Pillow](https://github.com/python-pillow/Pillow) | 9.4.0 | 栅格预览和EXIF方向处理 | HPND（Pillow许可，包含历史组件声明） |
+| [Pillow](https://github.com/python-pillow/Pillow) | 13.0.0 | 栅格预览和EXIF方向处理 | MIT-CMU（随包许可与历史声明） |
 | [PyMuPDF](https://github.com/pymupdf/PyMuPDF) | 1.28.2 | PDF文本和固定页图 | AGPL-3.0 / Artifex商业双许可 |
 | [openpyxl](https://foss.heptapod.net/openpyxl/openpyxl) | 3.0.10 | XLSX文本提取 | MIT |
 | [python-zstandard](https://github.com/indygreg/python-zstandard) | 0.19.0 | `.blend` 压缩文件分块流式解压解析 | BSD-3-Clause |

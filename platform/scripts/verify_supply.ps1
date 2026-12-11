@@ -1,7 +1,7 @@
 # Starts a fresh isolated database on a dedicated port. Preserves existing services and production data.
 [CmdletBinding(PositionalBinding = $false)]
 param(
-    [string]$Python = 'D:\Anaconda\python.exe',
+    [string]$Python = '',
     [string]$Edge = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe',
     [ValidateSet(8891, 8893, 8894)][int]$Port = 8891,
     [string[]]$Scripts = @('supply_capture.cjs', 'supply_download.cjs'),
@@ -10,6 +10,10 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $Scripts = @($Scripts | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+if (-not $Python) {
+    $projectPython=Join-Path (Join-Path $PSScriptRoot '..') '.venv\Scripts\python.exe'
+    $Python=if (Test-Path -LiteralPath $projectPython) { $projectPython } else { 'python' }
+}
 $pythonCmd = Get-Command $Python -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $pythonCmd) { throw "Python executable not found: $Python" }
 $Python = $pythonCmd.Source

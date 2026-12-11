@@ -1,13 +1,17 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$DataDirectory,
-    [string]$Python='D:\Anaconda\python.exe',
+    [string]$Python='',
     [int]$Port=8892,
     [switch]$NoBrowser
 )
 $ErrorActionPreference='Stop'
 $data=[IO.Path]::GetFullPath($DataDirectory)
 $platform=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+if (-not $Python) {
+    $projectPython=Join-Path $platform '.venv\Scripts\python.exe'
+    $Python=if (Test-Path -LiteralPath $projectPython) { $projectPython } else { 'python' }
+}
 $marker=Join-Path $data 'uat-isolated.json'
 if (-not (Test-Path -LiteralPath $marker) -or (Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json).purpose -ne 'user-acceptance') { throw 'A prepared UAT directory is required' }
 $url="http://127.0.0.1:$Port/"
