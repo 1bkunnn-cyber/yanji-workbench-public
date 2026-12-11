@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$BuildPython,
     [Parameter(Mandatory=$true)][string]$InnoCompiler,
