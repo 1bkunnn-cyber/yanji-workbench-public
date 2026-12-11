@@ -12,7 +12,8 @@ const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
   const manifest=JSON.parse(await fs.readFile(manifestPath,'utf8'));
   assert.equal(manifest.purpose,'user-acceptance');
   const output=path.join(path.dirname(manifestPath),'CRC-investigation');await fs.mkdir(output,{recursive:true});
-  const base='http://127.0.0.1:8892', pid=manifest.real_package_id;
+  const base=process.env.UAT_BASE_URL||'http://127.0.0.1:8892', pid=manifest.real_package_id;
+  assert(new URL(base).hostname==='127.0.0.1'&&['8892','8895'].includes(new URL(base).port));
   const token=(await(await fetch(base+'/api/state')).json()).csrf_token;
   const api=async(url,body)=>{
     const r=await fetch(base+url,body?{method:'POST',headers:{'Content-Type':'application/json','X-Workspace-Token':token},body:JSON.stringify(body)}:{});
