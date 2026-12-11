@@ -35,7 +35,10 @@
   class PdfSession {
     constructor(lib, url, stream, signal) {
       this.lib = lib; this.stream = stream; this.closed = false; this.tasks = new Set(); this.textReads = new Set();
-      this.loading = lib.getDocument(url);
+      // All documents are loopback files. Use one streaming response rather than
+      // simultaneous full + range reads, which reproduced invalid HTTP framing
+      // in the Windows browser acceptance run. The original bytes stay intact.
+      this.loading = lib.getDocument({ url, disableRange: true });
       this.ready = this.loading.promise;
       this.abort = () => this.destroy(); this.signal = signal;
       signal?.addEventListener('abort', this.abort, { once: true });

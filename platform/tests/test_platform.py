@@ -46,6 +46,22 @@ def test_chinese_bootstrap_starts_empty(client):
     assert state["csrf_token"]
 
 
+@pytest.mark.parametrize("ensure_ascii", [False, True])
+def test_batch_unicode_paths_fit_supported_upload_contract(client, ensure_ascii):
+    pid = package(client)
+    folder = "/".join(["\U0001f4c1" * 48] * 20)
+    paths = [folder + f"/{n}.txt" for n in range(200)]
+    metadata = json.dumps(paths, ensure_ascii=ensure_ascii)
+    assert len(metadata.encode("utf-8")) > 500_000
+    response = client.post(
+        f"/api/packages/{pid}/files",
+        data={"files": [(io.BytesIO(b"fixture"), f"{n}.txt") for n in range(200)], "paths": metadata},
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 201
+    assert len(response.get_json()["assets"]) == 200
+
+
 def test_oversized_xlsx_is_archived_without_openpyxl_loading(client, monkeypatch):
     import processing
     import openpyxl

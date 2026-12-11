@@ -33,9 +33,10 @@
 
 ```powershell
 cd platform
-python -m pip install -r requirements.txt
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
 $env:ENABLE_SUPPLY_V04 = '1'
-python -X utf8 -B app.py --open
+.venv\Scripts\python.exe -X utf8 -B app.py --open
 ```
 
 或直接双击根目录 `启动平台.bat`（默认监听 `http://127.0.0.1:8890`）。

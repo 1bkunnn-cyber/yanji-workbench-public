@@ -27,13 +27,15 @@ V0.6.2 完善现有组件集成、资料定位与交付可靠性，帮助工程�
 
 ### 开发环境
 
-双击根目录 `启动平台.bat`，打开 <http://127.0.0.1:8890>。启动器优先使用本机 `D:\Anaconda\python.exe`，也可设置 `HAIER_PYTHON` 为其他解释器完整路径。重复启动会打开已有服务。首次启动只读导入现有冰箱案例，缺少案例时可正常建立空资料包。
+双击根目录 `启动平台.bat`，打开 <http://127.0.0.1:8890>。启动器优先使用项目 `.venv`，也可设置 `HAIER_PYTHON` 指定其他解释器；未建项目环境时才尝试本机 Anaconda 或系统 Python，并检查依赖版本。重复启动会打开已有服务。首次启动只读导入现有冰箱案例，缺少案例时可正常建立空资料包。
 
 手动启动：
 
 ```powershell
 cd "D:\01_Graduate_Workspace\16_Project\Knowledge Graph\Haier\platform"
-python -X utf8 -B app.py --open --import-case
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+$env:ENABLE_SUPPLY_V04 = '1'
+.venv\Scripts\python.exe -X utf8 -B app.py --open --import-case
 ```
 
 窗口内按 Ctrl+C 停止。默认仅监听本机，不提供多人账户。更换端口可加 `--port 8892`；独立数据目录可通过环境变量 `HAIER_PLATFORM_DATA` 设置绝对路径。

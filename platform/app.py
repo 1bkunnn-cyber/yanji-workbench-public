@@ -53,6 +53,8 @@ def create_app(config: dict | None = None) -> Flask:
     app.config.update(
         DATA_DIR=os.environ.get("HAIER_PLATFORM_DATA", str(ROOT / "data")),
         MAX_CONTENT_LENGTH=128 * 1024 * 1024,
+        # 200 paths of 1000 characters may exceed 2 MB after JSON surrogate escaping.
+        MAX_FORM_MEMORY_SIZE=4 * 1024 * 1024,
         SYNC_PROCESSING=False,
         TESTING=False,
         ENABLE_SUPPLY_V04=os.environ.get("ENABLE_SUPPLY_V04", "0") == "1",
