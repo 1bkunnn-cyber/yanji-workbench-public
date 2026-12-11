@@ -1,15 +1,18 @@
-﻿#ifndef SourceDir
+#ifndef SourceDir
   #error SourceDir must point to the built Yanji directory
 #endif
 #ifndef OutputDir
   #error OutputDir must point to the installer output directory
 #endif
 #ifndef AppVersion
-  #define AppVersion "0.6.1"
+  #define AppVersion "0.6.2"
+#endif
+#ifndef SetupAppId
+  #define SetupAppId "{{9D7AE26C-DDF7-4397-BC85-C19A546DA635}"
 #endif
 
 [Setup]
-AppId={{9D7AE26C-DDF7-4397-BC85-C19A546DA635}
+AppId={#SetupAppId}
 AppName=研集工业设计资料工作台
 AppVersion={#AppVersion}
 AppPublisher=研集项目组
@@ -29,7 +32,7 @@ SetupIconFile={#SetupIcon}
 UninstallDisplayIcon={app}\Yanji.exe
 
 [Languages]
-Name: "default"; MessagesFile: "compiler:Default.isl"
+Name: "chinesesimp"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "快捷方式："

@@ -28,7 +28,7 @@ def _upload(c, pid, name, data=b"hello"):
 def test_neutral_profile_for_generic_or_non_fridge_and_role_priority(v04_client):
     c = v04_client
     p_gen = c.post("/api/packages", json={"name": "通用CMF资源包", "brand": "", "category": "通用资源"}).get_json()["package"]["id"]
-    p_non = c.post("/api/packages", json={"name": "洗衣机参考包", "brand": "示例品牌", "category": "洗衣机"}).get_json()["package"]["id"]
+    p_non = c.post("/api/packages", json={"name": "洗衣机参考包", "brand": "海尔", "category": "洗衣机"}).get_json()["package"]["id"]
     from conftest import png
 
     img_gen = _upload(c, p_gen, "swatch.png", png())

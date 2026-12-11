@@ -52,6 +52,22 @@ def validate_record(payload: dict[str, Any]) -> dict[str, Any]:
 def evidence_anchor_current(db: sqlite3.Connection, ev: sqlite3.Row) -> bool:
     if ev["archived"]:
         return False
+    if ev["locator_kind"] == "text":
+        locator = json.loads(ev["locator_json"])
+        anchor = locator.get("text_anchor")
+        if isinstance(anchor, dict) and anchor.get("sha256"):
+            asset = db.execute("SELECT sha256,text FROM assets WHERE id=?", (ev["asset_id"],)).fetchone()
+            if not asset or asset["sha256"] != anchor["sha256"]:
+                return False
+            if ev["extraction_method"] in {"plain_text", "ocr", "extracted_text"}:
+                # PDF text-layer offsets are page-local and validated in the reader adapter.
+                # Plain/OCR text offsets refer directly to the preserved extracted text.
+                exact = anchor.get("exact")
+                start = anchor.get("start")
+                if not isinstance(exact, str) or not exact or type(start) is not int or start < 0:
+                    return False
+                if asset["text"][start:start + len(exact)] != exact:
+                    return False
     if ev["locator_kind"] != "region":
         return True
     asset = db.execute("SELECT annotation_json FROM assets WHERE id=?", (ev["asset_id"],)).fetchone()
@@ -71,7 +87,9 @@ def validate_record_evidence(db: sqlite3.Connection, pid: str, ids: list[str], c
         if not ev or ev["package_id"] != pid or ev["archived"]:
             raise ValueError("记录依据不存在、已归档或不属于当前资料包")
         if confirming and not evidence_anchor_current(db, ev):
-            raise ValueError("依据区域已改变或删除，请重新选择并更新依据后核实")
+            if ev["locator_kind"] == "region":
+                raise ValueError("依据区域已改变或删除，请重新选择并更新依据后核实")
+            raise ValueError("依据原文已改变或定位失效，请重新选择并更新依据后核实")
 
 
 def invalidate_evidence_records(db: sqlite3.Connection, evidence_ids: list[str], reason: str) -> None:

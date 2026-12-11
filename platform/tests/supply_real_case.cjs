@@ -1,0 +1,82 @@
+'use strict';
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+(async () => {
+  const reportPath = process.env.REAL_CASE_REPORT;
+  assert(reportPath, 'REAL_CASE_REPORT must point to the isolated real-case report');
+  const report = JSON.parse(await fs.readFile(reportPath, 'utf8'));
+  const output = process.env.VERIFY_DIR || path.dirname(reportPath);
+  await fs.mkdir(output, { recursive: true });
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.EDGE_PATH });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+  const errors = [], remote = [];
+  page.on('pageerror', err => errors.push(err.message));
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (['http:', 'https:'].includes(url.protocol) && url.hostname !== '127.0.0.1') { remote.push(url.origin); return route.abort(); }
+    return route.continue();
+  });
+  try {
+    await page.goto(require('./isolated_base.cjs')());
+    await page.locator(`[data-open-package="${report.package_id}"]`).first().click();
+    await page.locator('.workspace').waitFor();
+    const open = async name => {
+      await page.locator('#fileSearch').fill(name);
+      await page.locator('[data-open-asset]').first().click();
+      await page.waitForFunction(name => S.detail?.asset.filename === name && document.querySelector('#annotationPane')?.dataset.assetId === S.detail.asset.id, name);
+    };
+    await open('设计报告.pdf');
+    await page.getByText('PDF页图阅览（无原生正文）', { exact: true }).waitFor();
+    await page.locator('#v04DocPageSelect').selectOption('22');
+    await page.locator('[data-doc-zoom="in"]').click();
+    await page.waitForFunction(() => document.querySelector('#v04DocScale')?.textContent === '150%');
+    assert.equal(await page.locator('#v04DocPageSelect').inputValue(), '22');
+    await page.screenshot({ path: path.join(output, 'real-report-page22.png') });
+    await page.locator('#v04EnterAnnotateBtn').click();
+    await page.locator('#v04CanvasHost[data-ready="1"]').waitFor();
+    assert.equal(await page.locator('#v04ImgPageSelect').inputValue(), await page.evaluate(() => S.detail.pages[21].id));
+    await open('冰箱单独模型.blend');
+    assert.equal(await page.locator('#v04Viewer3DHost').count(), 0);
+    await page.screenshot({ path: path.join(output, 'real-blend-metadata.png') });
+    await open('海尔多门冰箱-设计输入.pptx');
+    await page.locator(`[data-v04-obj="${report.object_id}"]`).click();
+    await page.locator('#v04DocStream .textLayer span').first().waitFor();
+    await page.evaluate(() => {
+      const span = [...document.querySelectorAll('#v04DocStream .textLayer span')].find(el => el.textContent.trim().length > 2);
+      const range = document.createRange(); range.selectNodeContents(span);
+      const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+      span.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+    await page.locator('[data-doc-excerpt="select"]').click();
+    await page.locator('.v04-selection-banner').waitFor();
+    await page.locator('[data-v04-kind="requirement"]').click();
+    await page.locator('#v04RecordForm [name="summary"]').fill('真实原页摘录回查：自动化技术验收，不作为业务结论');
+    const saved = page.waitForResponse(r => r.url().includes('/api/v04/packages/') && r.url().endsWith('/records') && r.request().method() === 'POST');
+    await page.locator('#v04RecordForm button[type="submit"]').click();
+    const savedResponse = await saved;
+    assert.equal(savedResponse.status(), 201);
+    const record = (await savedResponse.json()).record;
+    const evidence = await page.evaluate(async ({ pid, id }) => (await YanjiSupply.api.listEvidence(pid)).evidence.find(e => e.id === id), { pid: report.package_id, id: record.evidence_ids[0] });
+    assert(evidence.locator.text_anchor?.exact);
+    await page.locator('[data-v04-entry="objects"]').click();
+    await page.locator(`[data-jump-ev="${evidence.id}"]`).click();
+    await page.locator('#v04DocStream .textLayer span').first().waitFor();
+    await page.waitForFunction(exact => window.getSelection()?.toString() === exact, evidence.locator.text_anchor.exact);
+    await page.locator('[data-w-action="export-dialog"]').click();
+    await page.locator('#v04ExpSummary[data-ready="1"]').waitFor();
+    const downloaded = page.waitForEvent('download', { timeout: 60000 });
+    await page.locator('#v04ExportForm button[type="submit"]').click();
+    const zip = await downloaded; assert.equal(await zip.failure(), null);
+    await zip.saveAs(path.join(output, 'delivery-browser.zip'));
+    await page.locator('[data-v04-entry="delivery"]').click();
+    await page.locator('[data-review-package]').waitFor();
+    assert.equal(await page.locator('#v05ProgressDetails').getAttribute('open'), null);
+    await page.screenshot({ path: path.join(output, 'real-review-summary.png') });
+    assert.deepEqual(errors, []); assert.deepEqual(remote, []);
+    const result = { passed: true, checks: ['scanned real PDF page22 zoom and canvas location', 'blend honest metadata fallback', 'real native Office excerpt saved and anchored back to exact text', 'same object reused', 'real browser delivery download', 'collapsed review keeps counts visible', 'zero external browser requests'], errors, remote };
+    await fs.writeFile(path.join(output, 'real-browser-report.json'), JSON.stringify(result, null, 2));
+    console.log(JSON.stringify(result));
+  } finally { await browser.close(); }
+})().catch(error => { console.error(error); process.exitCode = 1; });

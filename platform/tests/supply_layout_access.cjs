@@ -3,14 +3,12 @@ const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 
 (async () => {
-  const base = process.env.TEST_BASE_URL || 'http://127.0.0.1:8891';
-  const url = new URL(base);
-  assert(url.hostname === '127.0.0.1' && url.port === '8891', 'Use the isolated service');
+  const base = require('./isolated_base.cjs')();
   const browser = await chromium.launch({ headless: true, executablePath: process.env.EDGE_PATH });
   const page = await browser.newPage();
   try {
     await page.goto(base, { waitUntil: 'networkidle' });
-    await page.locator('.package-card', { hasText: '示例冰箱设计资料' }).first().click();
+    await page.locator('.package-card', { hasText: '海尔多门冰箱设计资料' }).first().click();
     await page.locator('.v04-editor').waitFor();
     for (const width of [1440, 1280, 1100, 1024]) {
       await page.setViewportSize({ width, height: 900 });

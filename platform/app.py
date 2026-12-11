@@ -22,6 +22,7 @@ from flask import Flask, jsonify, request, send_file
 from werkzeug.exceptions import HTTPException
 
 from exports import build_legacy_export, send_export_file
+from local_server import LocalServer
 from migrations.supply_v04 import is_v04_migrated
 from processing import OFFICE_CONVERT_EXT, WEB_3D_EXT, Processor, classify, extract_zip_entries, ocr_crop, save_image
 from sample import CASE_RELATIVE, import_case
@@ -167,7 +168,7 @@ def create_app(config: dict | None = None) -> Flask:
 
     @app.get("/api/health")
     def health():
-        return jsonify(service="haier-collection-workspace", version="0.5.0" if app.config.get("ENABLE_SUPPLY_V04") else "0.3.1")
+        return jsonify(service="haier-collection-workspace", version="0.6.2" if app.config.get("ENABLE_SUPPLY_V04") else "0.3.1")
 
     @app.get("/api/state")
     def state():
@@ -179,7 +180,7 @@ def create_app(config: dict | None = None) -> Flask:
             events=store.events(),
             templates=store.templates(),
             csrf_token=token,
-            version="0.5.0" if app.config.get("ENABLE_SUPPLY_V04") else "0.3.1",
+            version="0.6.2" if app.config.get("ENABLE_SUPPLY_V04") else "0.3.1",
             enable_supply_v04=bool(app.config.get("ENABLE_SUPPLY_V04")),
             v04_migrated=v04_ready,
             import_available=(WORKSPACE / CASE_RELATIVE).is_dir(),
@@ -513,7 +514,7 @@ def create_app(config: dict | None = None) -> Flask:
         assets, filters = filtered_export_assets(pid)
         include_originals = request.args.get("originals", "1") == "1"
         archive_path = build_legacy_export(store, pid, assets, filters, include_originals=include_originals)
-        return send_export_file(archive_path, f"研集资料包-{pid[:8]}.zip")
+        return send_export_file(archive_path, f"海尔资料包-{pid[:8]}.zip")
 
     return app
 
@@ -552,8 +553,12 @@ def main() -> None:
     atexit.register(app.extensions["processor"].shutdown)
     if args.open:
         threading.Timer(1, lambda: webbrowser.open(url)).start()
-    print("研集资料与知识采集平台：" + url, flush=True)
-    app.run(host="127.0.0.1", port=args.port, threaded=True, debug=False, use_reloader=False)
+    print("海尔资料与知识采集平台：" + url, flush=True)
+    server = LocalServer(app, args.port)
+    try:
+        server.serve_forever()
+    finally:
+        server.shutdown()
 
 
 if __name__ == "__main__":

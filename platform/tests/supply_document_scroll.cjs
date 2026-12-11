@@ -5,19 +5,19 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 
 (async () => {
-  const base = process.env.TEST_BASE_URL || 'http://127.0.0.1:8891';
-  assert.equal(new URL(base).hostname, '127.0.0.1');
-  assert.equal(new URL(base).port, '8891', 'Use the isolated service, never the normal database');
+  const base = require('./isolated_base.cjs')();
   const output = process.env.VERIFY_DIR || path.resolve(__dirname, '../data/document-scroll-check');
   await fs.mkdir(output, { recursive: true });
   const browser = await chromium.launch({ headless: true, executablePath: process.env.EDGE_PATH, ignoreDefaultArgs: ['--hide-scrollbars'] });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const errors = [];
+  const failedRequests = [];
+  page.on('requestfailed', request => failedRequests.push({ url: request.url(), failure: request.failure() }));
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
   try {
     await page.goto(base, { waitUntil: 'networkidle' });
-    await page.locator('.package-card', { hasText: '示例冰箱设计资料' }).click();
+    await page.locator('.package-card', { hasText: '海尔多门冰箱设计资料' }).click();
     await page.locator('#fileSearch').fill('设计报告.pdf');
     await page.locator('[data-open-asset]').first().click();
     const reader = page.locator('#v04DocStream');
@@ -80,6 +80,12 @@ const path = require('node:path');
     }
     assert.deepEqual(errors, []);
     console.log('PASS: long PDF scrolls by wheel and page navigation inside the reader at both viewports');
+  } catch (error) {
+    const diagnostic = await page.evaluate(() => ({ asset: S.detail?.asset?.filename, pages: S.detail?.pages?.length, hasPdf: S.detail?.has_pdf, cards: document.querySelectorAll('#v04DocStream [data-doc-page]').length, canvases: document.querySelectorAll('#v04DocStream canvas').length, toast: document.querySelector('#toast')?.textContent, reader: document.querySelector('#v04DocStream')?.innerText.slice(0, 1200) }));
+    console.error(JSON.stringify({ diagnostic, errors, failedRequests }));
+    await fs.writeFile(path.join(output, 'document-failure.html'), await page.content());
+    await page.screenshot({ path: path.join(output, 'document-failure.png'), fullPage: true });
+    throw error;
   } finally {
     await browser.close();
   }

@@ -1,6 +1,6 @@
-﻿/* 鐮旈泦 V0.5.1 路 鐜颁唬宸ヤ笟绮惧伐椋庤璁＄郴缁燂紙鍩虹灞傦級 */
+/* 研集 V0.5.0 · 现代工业精工风设计系统（基础层） */
 :root {
-  /* 鑹插僵涓庤〃闈护鐗?*/
+  /* 色彩与表面令牌 */
   --paper: #f3f5f8;
   --surface: #ffffff;
   --surface-2: #f7f9fc;
@@ -16,7 +16,7 @@
   --line-strong: #cbd5e1;
   --line-soft: #eef2f6;
 
-  /* 鍝佺墝涓昏壊锛氭捣灏斿伐涓氭繁闈掕摑 */
+  /* 品牌主色：海尔工业深青蓝 */
   --teal: #0b6e7c;
   --teal-hover: #085864;
   --teal-soft: #e9f5f7;
@@ -24,7 +24,7 @@
   --teal-ring: rgba(11, 110, 124, 0.18);
   --dark: #0f252d;
 
-  /* 璇箟鐘舵€佽壊 */
+  /* 语义状态色 */
   --ok: #15805d;
   --ok-soft: #eaf7f1;
   --ok-border: #bce4d2;
@@ -39,7 +39,7 @@
   --kansei-border: #dbd5f5;
   --white: #ffffff;
 
-  /* 闃村奖涓庡渾瑙?*/
+  /* 阴影与圆角 */
   --shadow-xs: 0 1px 2px rgba(15, 36, 44, 0.04);
   --shadow-sm: 0 2px 8px rgba(15, 36, 44, 0.05), 0 1px 2px rgba(15, 36, 44, 0.03);
   --shadow-md: 0 10px 26px rgba(15, 36, 44, 0.08), 0 2px 6px rgba(15, 36, 44, 0.04);
@@ -50,7 +50,7 @@
   --radius-lg: 14px;
   --radius-pill: 999px;
 
-  /* 瀛椾綋鏍堬紙绾绾挎湰鏈洪珮绮惧瓧浣擄級 */
+  /* 字体栈（纯离线本机高精字体） */
   --font-sans: "Segoe UI Variable Text", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
   --font-mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
 
@@ -109,7 +109,7 @@ button:disabled {
   opacity: 0.55;
 }
 
-/* 绮剧粏婊氬姩鏉?*/
+/* 精细滚动条 */
 ::-webkit-scrollbar {
   width: 7px;
   height: 7px;
@@ -128,7 +128,7 @@ button:disabled {
   background: #94a3b8;
 }
 
-/* ================= 宸︿晶涓诲鑸爮 ================= */
+/* ================= 左侧主导航栏 ================= */
 .sidebar {
   position: fixed;
   inset: 0 auto 0 0;
@@ -351,7 +351,7 @@ button:disabled {
   margin-right: 2px;
 }
 
-/* ================= 涓诲３灞備笌椤舵爮 ================= */
+/* ================= 主壳层与顶栏 ================= */
 .shell {
   margin-left: 232px;
   min-height: 100vh;
@@ -444,7 +444,7 @@ main {
   padding: 26px 32px 48px;
 }
 
-/* ================= 椤甸潰鏍囬涓庨€氱敤鎸夐挳 ================= */
+/* ================= 页面标题与通用按钮 ================= */
 .page-title {
   display: flex;
   align-items: flex-end;
@@ -542,7 +542,7 @@ main {
   background: #fdecc8;
 }
 
-/* ================= KPI 鎸囨爣鍗?================= */
+/* ================= KPI 指标卡 ================= */
 .metrics {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -607,7 +607,7 @@ main {
   height: 18px;
 }
 
-/* ================= 鍒楄〃澶翠笌璧勬枡鍖呭崱鐗?================= */
+/* ================= 列表头与资料包卡片 ================= */
 .section-heading {
   display: flex;
   align-items: center;
@@ -735,7 +735,7 @@ main {
   font-weight: 500;
 }
 
-/* ================= 鐘舵€佹爣绛俱€佺┖鐘舵€併€佹彁绀烘潯 ================= */
+/* ================= 状态标签、空状态、提示条 ================= */
 .tag {
   display: inline-flex;
   align-items: center;
@@ -799,7 +799,7 @@ main {
   border-radius: var(--radius-sm);
 }
 
-/* ================= 鍩虹宸ヤ綔鍖洪鏋讹紙鍏煎鏈崌绾ц鍥撅級 ================= */
+/* ================= 基础工作区骨架（兼容未升级视图） ================= */
 .package-header .page-title {
   margin-bottom: 14px;
 }
@@ -1345,7 +1345,7 @@ main {
   font-weight: 600;
 }
 
-/* ================= 鏁版嵁鎬昏琛ㄦ牸涓庨潰鏉?================= */
+/* ================= 数据总览表格与面板 ================= */
 .table-wrap {
   overflow: auto;
   border: 1px solid var(--line);
@@ -1480,7 +1480,7 @@ main {
   font-variant-numeric: tabular-nums;
 }
 
-/* ================= 寮圭獥銆乀oast 涓庝笂浼犺繘搴?================= */
+/* ================= 弹窗、Toast 与上传进度 ================= */
 dialog {
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
@@ -1755,4 +1755,3 @@ code {
     transition: none !important;
   }
 }
-

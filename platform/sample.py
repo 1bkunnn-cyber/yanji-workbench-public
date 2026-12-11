@@ -1,4 +1,4 @@
-"""Read-only import of the optional local sample and existing derived evidence."""
+"""Read-only import of the supplied Haier case and existing derived evidence."""
 from __future__ import annotations
 
 import csv
@@ -13,16 +13,16 @@ from processing import classify, inspect_blend, suggest
 from storage import Store
 
 
-CASE_RELATIVE = "资料/示例项目"
+CASE_RELATIVE = "资料/Haier下一代冰箱设计-多门-脱敏数据"
 
 
 def import_case(store: Store, workspace: Path) -> dict:
     case = (workspace / CASE_RELATIVE).resolve()
     result = workspace / "数据治理" / "结果"
     if not case.is_dir():
-        raise ValueError("未找到示例资料目录")
+        raise ValueError("未找到已提供的海尔冰箱案例目录")
     existing = next((p for p in store.packages() if p["source"] == CASE_RELATIVE), None)
-    package = existing or store.create_package({"name": "示例冰箱设计资料", "kind": "历史项目", "brand": "示例品牌", "category": "冰箱", "source": CASE_RELATIVE, "notes": "示例资料，只读引用原件；自动预填需要人工确认。", "missing": "资料归属及缺项待确认。"})
+    package = existing or store.create_package({"name": "海尔多门冰箱设计资料", "kind": "历史项目", "brand": "海尔", "category": "冰箱", "source": CASE_RELATIVE, "notes": "真实案例，只读引用原件。预填来自既有治理结果及原文词条，尚待专业确认。", "missing": "部分方案/评审归属待确认；独立CMF资源、原始用户反馈等可后续补充。"})
     def read_csv(name: str) -> list[dict]:
         path = result / name
         if not path.exists():

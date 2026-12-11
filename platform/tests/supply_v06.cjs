@@ -69,6 +69,7 @@ const assert = require('node:assert/strict');
 
     // 6. Local LLM config dialog in Entry 3
     await page.click('[data-v04-entry="delivery"]');
+    await page.locator('details:has(#v06LlmConfigBtn) summary').click();
     await page.locator('#v06LlmConfigBtn').click();
     await page.locator('#v06LlmForm').waitFor();
     await page.click('#v06LlmDialog [data-close="v06LlmDialog"]');

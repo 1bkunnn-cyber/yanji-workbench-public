@@ -16,7 +16,13 @@
     forceImage: false,
     pinnedAssetId: '',
     objectsCache: [],
+    deliveryPositions: new Map(),
   };
+
+  function rememberDeliveryPosition() {
+    const pane = $('#previewPane');
+    if (pane?.querySelector('[data-review-package]')?.dataset.reviewPackage === S.package?.id) WB.deliveryPositions.set(S.package.id, pane.scrollTop);
+  }
 
   function isActive() {
     return Boolean(typeof S !== 'undefined' && S.data?.enable_supply_v04 && S.data?.v04_migrated);
@@ -49,6 +55,7 @@
   }
 
   async function mountAsset(aid, { forceImage = false, locator = null } = {}) {
+    rememberDeliveryPosition();
     destroyTool();
     destroyEditor();
     WB.entry = 'files';
@@ -186,6 +193,8 @@
   }
 
   async function renderObjectsEntry() {
+    if (WB.entry !== 'objects') return;
+    rememberDeliveryPosition();
     destroyTool();
     destroyEditor();
     renderEntryTabs();
@@ -254,6 +263,8 @@
   }
 
   async function renderDeliveryEntry() {
+    if (WB.entry !== 'delivery') return;
+    rememberDeliveryPosition();
     destroyTool();
     destroyEditor();
     renderEntryTabs();
@@ -273,6 +284,7 @@
     ]);
     if (!current()) return;
     const cands = candRes.candidates || [];
+    const candidateRecords = new Map((recRes.records || []).map(record => [record.id, record]));
     const objs = objRes.objects || [];
     WB.objectsCache = objs;
     renderEntryTabs();
@@ -287,14 +299,16 @@
     const aPane = $('#annotationPane');
     if (!pPane || !aPane) return;
 
-    pPane.innerHTML = `<div class="v04-dir-pane">
+    const relationOpen = pPane.querySelector('#v05RelationDetails')?.open || false;
+    const progressOpen = pPane.querySelector('#v05ProgressDetails')?.open || false;
+    pPane.innerHTML = `<div class="v04-dir-pane" data-review-package="${esc(pid)}">
       <div class="v04-box-head"><h2>待确认候选与根问题台账 (${cands.filter(c => c.state === 'pending').length} 条待确认候选 · ${openThreads.length} 个未解决根问题)</h2>
-        <div class="actions"><label style="font-size:12px"><input type="checkbox" id="v04HistIssuesToggle" ${WB.showHistoryIssues ? 'checked' : ''}> 含历史版问题</label><button type="button" class="button small" id="v04ExtractCandsBtn">🔍 规则提取候选</button><button type="button" class="button small" id="v06LlmConfigBtn">⚙ 本地/私有模型配置</button><button type="button" class="button small primary" id="v06LlmExtractBtn">✦ 模型预抽取当前文件</button></div>
+        <div class="actions"><label style="font-size:12px"><input type="checkbox" id="v04HistIssuesToggle" ${WB.showHistoryIssues ? 'checked' : ''}> 含历史版问题</label><details><summary>候选生成与模型设置</summary><button type="button" class="button small" id="v04ExtractCandsBtn">🔍 规则提取候选</button><button type="button" class="button small" id="v06LlmConfigBtn">⚙ 本地/私有模型配置</button><button type="button" class="button small primary" id="v06LlmExtractBtn">✦ 模型预抽取当前文件</button></details></div>
       </div>
       <p class="muted" id="v04ReviewCounts">另有 ${(recRes.records || []).filter(r => r.review_state !== 'confirmed').length} 条专业记录待核实、${relations.filter(r => r.review_state !== 'confirmed').length} 条资料对应待确认。候选、记录与根问题分别统计，不代表业务事实已确认。</p>
-      <section class="v04-box"><strong>本批整理进度（当前有效版本）</strong><p>资料 ${counts.total} 份 · 已清点 ${counts.inventory_checked} 份 · 可读 ${counts.readable} 份 · 无法读取 ${counts.unreadable} 份 · 本人已核实 ${counts.professional_confirmed} 份</p><small>清点、可读性和专业确认分别记录；接收原件不代表已核实。</small>
-      ${(progressRes.items || []).filter(a => a.inventory !== 'checked' || a.readability === 'unreadable' || a.professional !== 'confirmed').map(a => `<div class="event"><span>${esc(a.relative_path)} · ${a.inventory === 'checked' ? '已清点' : '未清点'} · ${a.readability === 'readable' ? '可读' : a.readability === 'unreadable' ? '无法读取' : '可读性未检查'} · ${a.professional === 'confirmed' ? '本人已核实' : a.professional === 'in_progress' ? '整理中' : '专业未确认'} ${esc(a.note)}</span><button class="button small" data-v04-jump-asset="${esc(a.id)}">查看</button></div>`).join('') || '<p class="muted">当前有效资料均已标记核实。</p>'}</section>
-      <section class="v04-box"><strong>资料之间的对应</strong><p class="muted">按方向说明两份资料的业务关系，创建后默认为待确认；同一对象不代表同一版本。</p>
+      <details class="v04-box" id="v05ProgressDetails" ${progressOpen ? 'open' : ''}><summary><strong>本批整理进度（当前有效版本）</strong> · 资料 ${counts.total} 份 · 已清点 ${counts.inventory_checked} 份 · 可读 ${counts.readable} 份 · 无法读取 ${counts.unreadable} 份 · 本人已核实 ${counts.professional_confirmed} 份</summary><small>清点、可读性和专业确认分别记录；接收原件不代表已核实。</small>
+      ${(progressRes.items || []).filter(a => a.inventory !== 'checked' || a.readability === 'unreadable' || a.professional !== 'confirmed').map(a => `<div class="event"><span>${esc(a.relative_path)} · ${a.inventory === 'checked' ? '已清点' : '未清点'} · ${a.readability === 'readable' ? '可读' : a.readability === 'unreadable' ? '无法读取' : '可读性未检查'} · ${a.professional === 'confirmed' ? '本人已核实' : a.professional === 'in_progress' ? '整理中' : '专业未确认'} ${esc(a.note)}</span><button class="button small" data-v04-jump-asset="${esc(a.id)}">查看</button></div>`).join('') || '<p class="muted">当前有效资料均已标记核实。</p>'}</details>
+      <details class="v04-box" id="v05RelationDetails" ${relationOpen ? 'open' : ''}><summary><strong>资料之间的对应（${relations.length} 条）</strong></summary><p class="muted">按方向说明两份资料的业务关系，创建后默认为待确认；同一对象不代表同一版本。</p>
         <form id="v05RelationForm"><label>这份资料<select name="from_asset_id" required><option value="">请选择</option>${(S.assets || []).map(a => `<option value="${esc(a.id)}">${esc(assetName(a.id))}</option>`).join('')}</select></label>
         <label>关系<select name="relation_kind"><option value="responds_to">回应或依据</option><option value="same_scheme_view">同方案不同视角</option><option value="reviews">评审针对</option><option value="adopts">采用</option><option value="supersedes">替代</option><option value="related">其他关联</option></select></label>
         <label>另一份资料<select name="to_asset_id" required><option value="">请选择</option>${(S.assets || []).map(a => `<option value="${esc(a.id)}">${esc(assetName(a.id))}</option>`).join('')}</select></label>
@@ -302,16 +316,17 @@
         <label>关联依据（可选；须属于上面两份资料）<select name="evidence_id"><option value="">暂不绑定依据</option>${relationEvidence.map(ev => `<option value="${esc(ev.id)}">${esc(assetName(ev.asset_id))} · ${esc(ev.quote || ev.locator_kind)}</option>`).join('')}</select></label>
         <label>说明与确认依据<input name="note" placeholder="例如：版本对应尚待项目方确认"></label><button class="button small primary" type="submit">保存待确认对应</button></form>
         ${relations.map(r => `<div class="event"><span>${esc(assetName(r.from_asset_id))} → ${esc(({responds_to:'回应或依据',same_scheme_view:'同方案不同视角',reviews:'评审针对',adopts:'采用',supersedes:'替代',related:'其他关联'})[r.relation_kind])} → ${esc(assetName(r.to_asset_id))} · ${r.review_state === 'confirmed' ? '已确认' : '待确认'}<br>${esc(r.note)} · 对象：${esc(objs.find(o => o.id === r.object_id)?.name || '未绑定')} · 依据 ${r.evidence_ids.length} 处</span><div>${r.review_state !== 'confirmed' ? `<button class="button small" data-v05-confirm-relation="${esc(r.id)}" data-revision="${r.revision}">本人确认</button>` : ''}<button class="button small" data-v05-archive-relation="${esc(r.id)}" data-revision="${r.revision}">归档</button></div></div>`).join('') || '<p class="muted">尚无对应关系。</p>'}
-      </section>
+      </details>
       <section class="v04-box">
-        <div class="v04-box-head"><strong>系统候选队列（带来源行/引文分组，采纳后生成正式记录）</strong>
-          ${cands.some(c => c.state === 'pending') ? `<div class="v06-batch-bar"><label style="font-size:12px"><input type="checkbox" id="v06SelectAllCands"> 全选待确认</label><button type="button" class="button small primary" data-v06-batch-cand="accepted">批量采纳</button><button type="button" class="button small" data-v06-batch-cand="deferred">批量暂缓</button><button type="button" class="button small danger" data-v06-batch-cand="rejected">批量拒绝</button></div>` : ''}
+        <div class="v04-box-head"><strong>系统候选队列（带来源行/引文分组，采纳后生成正式记录；暂缓 ${cands.filter(c => c.state === 'deferred').length} 条可继续处理）</strong>
+          ${cands.some(c => ['pending', 'deferred'].includes(c.state)) ? `<div class="v06-batch-bar"><label style="font-size:12px"><input type="checkbox" id="v06SelectAllCands"> 全选待确认/暂缓</label><button type="button" class="button small primary" data-v06-batch-cand="accepted">批量采纳</button><button type="button" class="button small" data-v06-batch-cand="deferred">批量暂缓</button><button type="button" class="button small danger" data-v06-batch-cand="rejected">批量拒绝</button></div>` : ''}
         </div>
         ${cands.map(c => `<div class="v04-rec-card" data-cand-id="${esc(c.id)}">
-          <div class="v04-rec-top"><b>${c.state === 'pending' ? `<input type="checkbox" class="v06-cand-chk" value="${esc(c.id)}" style="margin-right:6px">` : ''}${esc(c.proposed_kind)}</b><span>${esc(c.state)} · v${c.revision}</span></div>
+          <div class="v04-rec-top"><b>${['pending', 'deferred'].includes(c.state) ? `<input type="checkbox" class="v06-cand-chk" value="${esc(c.id)}" style="margin-right:6px">` : ''}${esc(c.proposed_kind)}</b><span>${esc(({pending:'待确认',accepted:'已采纳',rejected:'已拒绝',deferred:'已暂缓'})[c.state] || c.state)} · v${c.revision}</span></div>
           <div class="v04-candidate-source">来源：${esc(assetName(c.asset_id))} ${(c.evidence_ids || []).map(id => `<button type="button" class="link-btn" data-jump-ev="${esc(id)}">查看原文定位</button>`).join('')}</div>
-          <div class="v04-rec-body">${esc(JSON.stringify(c.proposed_content))}</div>
-          ${c.state === 'pending' ? `<div class="v04-grid2" style="margin-top:6px"><select data-cand-obj="${esc(c.id)}"><option value="">暂不绑定对象</option>${objs.map(o => `<option value="${esc(o.id)}" ${o.id === c.object_id ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select><input data-cand-note="${esc(c.id)}" placeholder="采纳修正说明（可选，保留原候选值）"></div>
+          <div class="v04-rec-body"><small class="muted">原候选（系统建议，保留原值）</small><div>${esc(JSON.stringify(c.proposed_content))}</div></div>
+          ${candidateRecords.has(c.accepted_record_id) ? `<div class="v04-rec-body"><small class="muted">人工采纳结果 · ${candidateRecords.get(c.accepted_record_id).review_state === 'confirmed' ? '已核实' : '待核实'}</small><div>${esc(JSON.stringify(Object.fromEntries(Object.entries(candidateRecords.get(c.accepted_record_id).content).filter(([key]) => !['raw_proposed', 'candidate_id'].includes(key)))))}</div></div>` : ''}
+          ${['pending', 'deferred'].includes(c.state) ? `<div class="v04-grid2" style="margin-top:6px"><select data-cand-obj="${esc(c.id)}"><option value="">暂不绑定对象</option>${objs.map(o => `<option value="${esc(o.id)}" ${o.id === c.object_id ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select><input data-cand-note="${esc(c.id)}" placeholder="采纳修正说明（可选，保留原候选值）"></div>
             <div class="v04-rec-actions" style="margin-top:6px"><button type="button" class="button small primary" data-cand-act="accepted:${esc(c.id)}">接受 / 修正采纳</button><button type="button" class="button small" data-cand-act="deferred:${esc(c.id)}">暂缓</button><button type="button" class="button small danger" data-cand-act="rejected:${esc(c.id)}">拒绝</button></div>` : ''}
         </div>`).join('') || '<p class="muted">暂无系统候选；点击上方“提取当前包候选”可按原文/表格行生成。</p>'}
       </section>
@@ -328,6 +343,7 @@
       <section class="v04-box"><strong>交付批次变化</strong><p class="muted">比较尚未过期的本机快照；导出范围不同也会造成增减，结果需要结合各自清单判断。</p>
       ${snapshots.length >= 2 ? `<form id="v05DiffForm"><label>较早批次<select name="before">${snapshots.map((s, i) => `<option value="${esc(s.id)}" ${i === 1 ? 'selected' : ''}>${esc(s.created)} · ${esc(s.manifest.scope || '')} · ${esc(s.id.slice(0,8))}</option>`).join('')}</select></label><label>较新批次<select name="after">${snapshots.map((s, i) => `<option value="${esc(s.id)}" ${i === 0 ? 'selected' : ''}>${esc(s.created)} · ${esc(s.manifest.scope || '')} · ${esc(s.id.slice(0,8))}</option>`).join('')}</select></label><button type="submit" class="button small">比较批次</button></form><div id="v05DiffResult"></div>` : '<p class="muted">至少需要两次未过期的快照。</p>'}</section>
     </div>`;
+    pPane.scrollTop = WB.deliveryPositions.get(pid) || 0;
   }
 
   function setupPackageShell() {
@@ -352,6 +368,7 @@
     try {
       const entryBtn = e.target.closest('[data-v04-entry]');
       if (entryBtn) {
+        rememberDeliveryPosition();
         WB.entry = entryBtn.dataset.v04Entry;
         if (WB.entry === 'files') {
           const aid = S.detail?.asset?.id || S.assets?.[0]?.id;
@@ -419,18 +436,27 @@
           const objSel = document.querySelector(`[data-cand-obj="${cid}"]`)?.value || '';
           const noteEdit = document.querySelector(`[data-cand-note="${cid}"]`)?.value.trim() || '';
           const patch = { ...(objSel ? { object_id: objSel } : {}), ...(noteEdit ? { content: { note: noteEdit } } : {}) };
+          const scrollTop = document.querySelector('#previewPane')?.scrollTop || 0;
           await Y.api.resolveCandidate(cid, { revision: cand.revision, decision, request_id: crypto.randomUUID(), record_patch: patch });
           await renderDeliveryEntry();
+          const pane = document.querySelector('#previewPane');
+          if (pane) pane.scrollTop = scrollTop;
           toast('候选处理已保存');
         }
         return;
       }
       if (e.target.id === 'v04ExtractCandsBtn') {
-        for (const a of (S.assets || [])) {
-          await Y.api.extractCandidates(a.id).catch(() => {});
-        }
-        await renderDeliveryEntry();
-        toast('已完成本包候选提取');
+        e.target.disabled = true;
+        let created = 0;
+        const failures = [];
+        try {
+          for (const a of (S.assets || [])) {
+            try { created += (await Y.api.extractCandidates(a.id)).created?.length || 0; }
+            catch (error) { failures.push(`${a.filename}：${error.message}`); }
+          }
+          await renderDeliveryEntry();
+          toast(`候选提取：新增 ${created} 条，失败 ${failures.length} 份${failures.length ? '；' + failures.slice(0, 3).join('；') : '；原有人工决策保留'}`, Boolean(failures.length));
+        } finally { if (e.target.isConnected) e.target.disabled = false; }
         return;
       }
       const resTh = e.target.closest('[data-v04-resolve-thread]');
@@ -583,7 +609,7 @@
     await mountAsset(S.detail.asset.id, { forceImage: true, locator: { page_id: e.detail?.pageId } });
   });
 
-  async function openExportDialog() {
+  async function openExportDialog({ originals = true } = {}) {
     const pid = S.package.id;
     const visibleIds = filteredAssets().map(a => a.id);
     const checkedIds = [...W.selected];
@@ -593,8 +619,10 @@
         <label>导出范围<select name="scope" id="v04ExpScope"><option value="all">整个资料包（含全部对象与记录）</option><option value="current">仅当前有效版本</option><option value="filtered" ${visibleIds.length < S.assets.length ? 'selected' : ''}>当前筛选 (${visibleIds.length} 份)</option>${checkedIds.length ? `<option value="selected" selected>已勾选 (${checkedIds.length} 份)</option>` : ''}</select></label>
         <label>引用资料的处理<select name="dependency_mode" id="v04ExpDep"><option value="include">一并带上引用的资料</option><option value="declare">仅在清单中列出缺少的资料</option></select></label>
       </div>
-      <label class="checked-label"><input type="checkbox" name="originals" id="v04ExpOrig" checked> 包含原件文件</label>
+      <label class="checked-label"><input type="checkbox" name="originals" id="v04ExpOrig" ${originals ? 'checked' : ''}> 包含原件文件</label>
       <p class="muted">不包含原件时仍会包含预览页图、摘录和标注；交付前请核对资料范围。</p>
+      <p class="muted">本机研究端 ZIP 比较与合并最多接收单包 256MB，网页上传还受请求体积限制。大型原件建议另行交接，或按范围分批导出。</p>
+      <details><summary>旧版文件标注交付</summary><p class="muted">仅供旧版消费者读取文件级标注，不包含当前专业记录和修订交付契约。</p><a data-legacy-export href="/api/packages/${pid}/export?originals=0" download>下载旧版文件标注包</a></details>
       <div id="v04ExpSummary" class="export-summary-box">正在计算依赖闭包与修订快照…</div>
       <div class="dialog-footer"><button type="button" class="button" data-close="v04ExportDialog">取消</button><button type="submit" class="button primary">生成并下载交付快照</button></div>
     </form>`);
@@ -647,5 +675,19 @@
     await refreshPreview();
   }
 
+  // Keep legacy HTTP consumers compatible while sending every current UI export entry
+  // through the same scope/dependency preview and professional-record contract.
+  document.addEventListener('click', async event => {
+    const link = event.target.closest('a[href]');
+    if (!isActive() || !link || link.hasAttribute('data-legacy-export')) return;
+    const url = new URL(link.href, location.href);
+    const match = url.origin === location.origin && url.pathname.match(/^\/api\/packages\/([^/]+)\/export$/);
+    if (!match) return;
+    event.preventDefault(); event.stopImmediatePropagation();
+    try {
+      if (S.view !== 'package' || S.package?.id !== match[1]) await openPackage(match[1]);
+      await openExportDialog({ originals: url.searchParams.get('originals') !== '0' });
+    } catch (error) { toast(error.message, true); }
+  }, true);
   Y.workbench = { isActive, setupPackageShell, mountAsset, destroyTool, destroyEditor, openExportDialog };
 })();

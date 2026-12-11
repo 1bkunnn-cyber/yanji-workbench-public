@@ -55,6 +55,9 @@ def test_candidate_keeps_same_row_tuple_accept_once_and_edit_preserves_raw(v04_c
     assert len(recs) == 1
     assert recs[0]["content"]["materials"] == ["高光ABS"]
     assert recs[0]["content"]["raw_proposed"]["materials"] == ["ABS"]
+    repeated = c.post(f"/api/v04/candidates/{cands[0]['id']}/resolve", json={**payload, "revision": first.get_json()["candidate"]["revision"], "request_id": "new-request"})
+    assert repeated.status_code == 409
+    assert len(c.get(f"/api/v04/packages/{pid}/records").get_json()["records"]) == 1
 
 
 def test_resolved_root_does_not_leave_reply_issue_and_expert_opinions_survive(v04_client):
@@ -86,3 +89,24 @@ def test_resolved_root_does_not_leave_reply_issue_and_expert_opinions_survive(v0
     _upload(c, pid, "v.txt", b"ABS updated v2")
     assert c.get(f"/api/v04/packages/{pid}/issues").get_json()["open_thread_count"] == 0
     assert c.get(f"/api/v04/packages/{pid}/issues?include_history=1").get_json()["open_thread_count"] == 1
+
+
+def test_four_review_outcomes_keep_raw_source_and_pending_professional_state(v04_client):
+    c = v04_client
+    pid = c.post('/api/packages', json={'name': '构造四种决策技术验收'}).get_json()['package']['id']
+    aid = _upload(c, pid, 'synthetic.csv', '部件,材料\nA,ABS\nB,ABS\nC,ABS\nD,ABS\n'.encode())
+    candidates = c.post(f'/api/v04/assets/{aid}/extract-candidates', json={}).get_json()['created']
+    assert len(candidates) == 4
+    for index, (candidate, decision) in enumerate(zip(candidates, ['accepted', 'accepted', 'rejected', 'deferred'])):
+        payload = {'revision': candidate['revision'], 'decision': decision, 'request_id': f'four-decisions-{index}'}
+        if index == 1: payload['record_patch'] = {'content': {'materials': ['人工修正ABS']}}
+        result = c.post(f'/api/v04/candidates/{candidate["id"]}/resolve', json=payload)
+        assert result.status_code == 200
+        replay = c.post(f'/api/v04/candidates/{candidate["id"]}/resolve', json=payload)
+        assert replay.get_json()['candidate'] == result.get_json()['candidate']
+    records = c.get(f'/api/v04/packages/{pid}/records').get_json()['records']
+    assert len(records) == 2
+    assert all(record['review_state'] == 'unreviewed' for record in records)
+    modified = next(record for record in records if record['content']['materials'] == ['人工修正ABS'])
+    assert modified['content']['raw_proposed']['materials'] == ['ABS']
+    assert modified['evidence_ids']

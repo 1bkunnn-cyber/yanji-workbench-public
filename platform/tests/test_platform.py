@@ -23,7 +23,7 @@ def client(tmp_path):
 
 
 def package(client):
-    response = client.post("/api/packages", json={"name": "中文资料包", "brand": "示例品牌", "category": "冰箱"})
+    response = client.post("/api/packages", json={"name": "中文资料包", "brand": "海尔", "category": "冰箱"})
     assert response.status_code == 201
     return response.get_json()["package"]["id"]
 

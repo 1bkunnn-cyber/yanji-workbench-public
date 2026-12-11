@@ -59,8 +59,8 @@ const baseRenderHelp = renderHelp;
 renderHelp = function() {
   baseRenderHelp();
   const sub = $('.page-title p');
-  if (sub) sub.textContent = 'V0.5.0 · 工程师供数与依据可追溯工作台';
-  $('#main').innerHTML = `<div class="page-title"><div><span class="eyebrow">从混合资料到可回查专业数据</span><h1>使用与说明</h1><p>V0.5.0 · 中文本机供数工作台</p></div></div>
+  if (sub) sub.textContent = 'V0.6.2 · 工程师供数与依据可追溯工作台';
+  $('#main').innerHTML = `<div class="page-title"><div><span class="eyebrow">从混合资料到可回查专业数据</span><h1>使用与说明</h1><p>V0.6.2 · 中文本机供数工作台</p></div></div>
   <div class="content-columns">
     <section class="content-panel">
       <h2>日常供数顺序（工程师视角）</h2>
@@ -68,6 +68,7 @@ renderHelp = function() {
         <li><b>接收与初整</b>：建立资料包，支持单文件、文件夹（保留相对路径）以及 <b>ZIP 自动解包</b>。不完整资料允许先提交、后续补交同路径新版本。</li>
         <li><b>按格式使用对应工具</b>：文档支持连续阅读、页码跳转与划选原文摘录；表格支持<b>逐工作表独立校正表头</b>并按原始行位置关联对象；图像支持矩形/椭圆/多边形/自由线绑定同一对象；三维模型可搜全部对象/材质并拍视角截图补页。</li>
         <li><b>包级对象复用与专业/感性记录</b>：在任意图、文、表中新建“包级对象”，跨文件引用同一部件并附加<b>材料/工艺/参数/设计意图/专家判断/用户反馈/待补问题</b>，不必在每张图重填一遍。</li>
+        <li><b>草稿与正式保存</b>：专业记录输入暂存在本机当前标签页，切换文件、对象或记录类型后可恢复，刷新也可保留；关闭标签页后不保证保留。点击“保存专业记录”才入库，有图像定位时一并保存几何。只圈画未建记录时请点击“保存几何”。资料用途更改需点击“应用用途”，也可取消。</li>
         <li><b>核对候选与导出交付</b>：在“待确认与交付”确认系统按行提取的候选、跟踪根问题线程，再通过“范围导出”预览1跳依据闭包并下载 <code>schema 0.4</code> 交付 ZIP。</li>
       </ol>
     </section>
@@ -195,10 +196,13 @@ renderPackage = function() {
   destroyTags(); W.split?.destroy(); W.split = null; W.selected.clear(); W.selectedRegion = null; W.open.clear(); W.closed.clear();
   const p = S.package;
   const tpl = currentTemplate();
-  $('#main').innerHTML = `<div class="package-header"><div class="work-project"><a href="#library" class="back-link" data-nav="library">← 资料库</a><div class="work-project-title"><h1>${esc(p.name)}</h1><span class="version-badge">${window.YanjiSupply?.workbench?.isActive?.() ? '工作台 0.5.0' : '工作台 0.3.1'}</span><button class="version-badge template-pill" data-w-action="templates" title="点击查看已启用与预留品类">${esc(tpl.label)} · 多品类预留</button></div><div class="page-title"><p>${esc(p.brand || '品牌待补')} · ${esc(p.category || '品类待补')} · ${esc(p.kind)}</p><div class="actions"><button class="button small" data-w-action="render-office" title="将包内未转换的 .doc/.pptx 转为整页版式图">补齐文档整页</button><button class="button small" data-w-action="catalog">标签词库</button><button class="button small" data-action="package-info">资料包信息</button><button class="button small" data-w-action="upload-zip">上传ZIP解包</button><button class="button small" data-action="folder">上传文件夹</button><button class="button primary small" data-action="upload">＋ 上传资料</button></div></div></div><div class="package-summary"><span><b>${p.file_count}</b> 个原件</span><span><b>${p.annotated_count}</b> 份文件级标注（不含专业记录）</span><span><b>${p.checked_count}</b> 份文件级标注已检查</span><span>${tag(p.status)}</span><a href="/api/packages/${p.id}/export?originals=1" download>导出资料包 ↗</a><button class="button small" data-w-action="export-dialog">范围导出 ▾</button></div></div>
+  $('#main').innerHTML = `<div class="package-header"><div class="work-project"><a href="#library" class="back-link" data-nav="library">← 资料库</a><div class="work-project-title"><h1>${esc(p.name)}</h1><span class="version-badge">${window.YanjiSupply?.workbench?.isActive?.() ? '工作台 0.6.2' : '工作台 0.3.1'}</span><button class="version-badge template-pill" data-w-action="templates" title="点击查看已启用与预留品类">${esc(tpl.label)} · 多品类预留</button></div><div class="page-title"><p>${esc(p.brand || '品牌待补')} · ${esc(p.category || '品类待补')} · ${esc(p.kind)}</p><div class="actions"><button class="button small" data-w-action="render-office" title="将包内未转换的 .doc/.pptx 转为整页版式图">补齐文档整页</button><button class="button small" data-w-action="catalog">标签词库</button><button class="button small" data-action="package-info">资料包信息</button><button class="button small" data-w-action="upload-zip">上传ZIP解包</button><button class="button small" data-action="folder">上传文件夹</button><button class="button primary small" data-action="upload">＋ 上传资料</button></div></div></div><div class="package-summary"><span><b>${p.file_count}</b> 个原件</span><span><b>${p.annotated_count}</b> 份文件级标注（不含专业记录）</span><span><b>${p.checked_count}</b> 份文件级标注已检查</span><span>${tag(p.status)}</span><a href="/api/packages/${p.id}/export?originals=1" download>导出资料包 ↗</a><button class="button small" data-w-action="export-dialog">范围导出 ▾</button></div></div>
     <div class="workspace upgraded ${S.pinnedRef ? 'has-pinned' : ''}"><section class="file-pane" id="assetPane"><div class="pane-title">资料导航 <small id="visibleCount">${p.file_count}</small></div><div class="group-switch" role="group" aria-label="资料分组">${[['stage', '阶段'], ['directory', '目录'], ['kind', '类型'], ['tag', '标签']].map(([v, t]) => `<button data-group="${v}" class="${W.group === v ? 'active' : ''}">${t}</button>`).join('')}</div><div class="file-search"><input id="fileSearch" class="search-input" placeholder="搜索文件、目录或标签" aria-label="搜索文件"><div class="file-filters"><select id="kindFilter" aria-label="按文件类型筛选"><option value="">全部类型</option>${['图片', '文档', '表格', '模型', '文本', '音视频', '压缩包', '其他'].map(v => `<option>${v}</option>`).join('')}</select><select id="recordFilter" aria-label="按整理状态筛选"><option value="">全部状态</option><option value="annotated">已有记录</option><option value="checked">已检查</option><option value="empty">待整理</option></select></div></div><div class="batch-strip"><label><input type="checkbox" id="selectVisible">全选筛选</label><label><input type="checkbox" id="toggleHistoryVersions" ${S.showAllVersions ? 'checked' : ''}>含历史版</label><button data-w-action="batch" disabled>批量编辑 <b id="batchCount">0</b></button></div><div id="fileList" class="file-list"></div><div class="pane-footer">切文件自动存草稿 · 原件只读</div></section><section class="pinned-pane" id="pinnedPane" ${S.pinnedRef ? '' : 'hidden'}></section><section class="preview-pane" id="previewPane"><div class="workspace-empty">选择资料开始标注</div></section><aside class="annotation-pane" id="annotationPane"><div class="workspace-empty">对象、点选与感性留话</div></aside></div>`;
   renderFileList(); renderPinnedPane(); setupSplit();
-  if (window.YanjiSupply?.workbench?.isActive?.()) window.YanjiSupply.workbench.setupPackageShell();
+  if (window.YanjiSupply?.workbench?.isActive?.()) {
+    window.YanjiSupply.workbench.setupPackageShell();
+    $('.pane-footer').textContent = '专业记录暂存本机标签页 · 几何需保存 · 原件只读';
+  }
 };
 
 function setupSplit() {
@@ -498,7 +502,7 @@ function renderCommentsPanel() {
   return `<section class="comments-panel"><div class="object-list-title"><b>圈画留话与设计讲解</b><small>${roots.length} 条</small></div>
     <div class="comment-compose"><div class="comment-anchor-bar"><span>${esc(W.replyTo ? '正在回复留话' : anchorText)}</span>${W.pendingPin || W.replyTo ? '<button type="button" class="link-btn" data-w-action="clear-pin">取消锚点</button>' : ''}</div>
       <div class="chip-grid" style="margin-bottom:6px">${['设计讲解', '待补备忘', '疑问留话'].map((k, idx) => `<label class="radio-chip"><input type="radio" name="commentKind" value="${esc(k)}" ${idx === 0 ? 'checked' : ''}> ${esc(k)}</label>`).join('')}</div>
-      <textarea id="commentInput" rows="2" placeholder="例如：示例品牌A这款门板用竖向拉丝配隐藏触摸，消除了割裂感…"></textarea>
+      <textarea id="commentInput" rows="2" placeholder="例如：卡萨帝这款门板用竖向拉丝配隐藏触摸，消除了割裂感…"></textarea>
       <div class="comment-compose-foot"><button type="button" class="button primary small" data-w-action="submit-comment">保存留话</button></div>
     </div>
     <div class="comment-list">${roots.map(c => `<article class="comment-item ${c.status === 'resolved' ? 'resolved' : ''} ${c.anchor_status === 'region_deleted' ? 'tombstone' : ''}" data-comment-id="${esc(c.id)}">
@@ -532,7 +536,7 @@ renderForm = function() {
         ${renderParamsBlock(S.fields.params, 'file')}
         <details class="metadata-section" open><summary>文字补充与档案字段</summary>
           ${field('part', '部件 / 对象', tpl.parts || PARTS)}
-          <div class="form-grid">${field('brand', '品牌', ['示例品牌', '示例品牌A', '示例品牌B', '示例品牌C', '待确认'])}${field('category', '品类', ['冰箱', '洗衣机', '空调', '通用资源'])}</div>
+          <div class="form-grid">${field('brand', '品牌', ['海尔', '卡萨帝', '统帅', 'CANDY', '待确认'])}${field('category', '品类', ['冰箱', '洗衣机', '空调', '通用资源'])}</div>
           ${field('stage', '归档阶段', STAGE_ORDER)}${field('version', '方案 / 版本')}
           ${field('material', '材料 / 牌号', tpl.materials || MATERIALS)}${field('process', '加工 / 表面处理', tpl.processes || PROCESSES)}${field('appearance', '外观 / 色彩效果')}
           ${field('description', '补充说明', [], true)}
