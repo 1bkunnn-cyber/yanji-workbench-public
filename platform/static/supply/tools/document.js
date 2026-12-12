@@ -53,7 +53,22 @@
         pdfjsLib.GlobalWorkerOptions.workerSrc = '/static/vendor/pdfjs/pdf.worker.min.js';
         try {
           pdfSession = new adapter.PdfSession(pdfjsLib, ctx.detail.document_pdf_url, streamEl, signal);
-          await pdfSession.render(scale);
+          try {
+            await pdfSession.render(scale);
+          } catch (error) {
+            // Retry only a failed initial transport, never a cancelled tool or a page render.
+            if (disposed || signal?.aborted || error?.status || streamEl.querySelector('canvas') ||
+                !/fetch|network|load failed/i.test(error?.message || '')) throw error;
+            pdfSession.destroy();
+            host.querySelector('.doc-badge').textContent = '正在重新读取原文…';
+            await new Promise(resolve => setTimeout(resolve, 150));
+            if (disposed || signal?.aborted) return;
+            const retry = new URL(ctx.detail.document_pdf_url, location.href);
+            retry.searchParams.set('retry', '1');
+            pdfSession = new adapter.PdfSession(pdfjsLib, retry.href, streamEl, signal);
+            await pdfSession.render(scale);
+            host.querySelector('.doc-badge').textContent = 'PDF连贯阅览 (可选中正文)';
+          }
           pdfTextReady = !disposed && !signal?.aborted;
           if (pdfTextReady && !streamEl.querySelector('.textLayer span')) host.querySelector('.doc-badge').textContent = 'PDF页图阅览（无原生正文）';
         } catch (_err) {

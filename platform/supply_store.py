@@ -816,7 +816,17 @@ class SupplyStore:
                 cond += " AND asset_id=?"
                 params.append(asset_id)
             rows = db.execute(f"SELECT * FROM supply_candidates {cond} ORDER BY created, id", params).fetchall()
-            return [self._row_to_candidate(r) for r in rows]
+            items = [self._row_to_candidate(r) for r in rows]
+            by_id = {c["id"]: c for c in items}
+            for event in db.execute(
+                "SELECT entity_id,snapshot_json,created FROM supply_history "
+                "WHERE package_id=? AND entity_kind='candidate' ORDER BY id", (pid,)
+            ):
+                if event["entity_id"] in by_id:
+                    by_id[event["entity_id"]].setdefault("decisions", []).append({
+                        **_json_loads(event["snapshot_json"], {}), "created": event["created"]
+                    })
+            return items
 
     def resolve_candidate(self, cid: str, payload: dict) -> dict:
         rev = payload.get("revision")
@@ -842,6 +852,11 @@ class SupplyStore:
                 raise Conflict("候选状态已被更新，请刷新后重试")
             if cand["accepted_record_id"]:
                 raise Conflict("候选已生成正式记录，请在原记录中更正，避免重复采纳")
+            if cand["state"] == "rejected":
+                raise Conflict("已拒绝的候选不能重复处理")
+            reason = str(payload.get("reason") or "").strip()
+            if len(reason) > 2000:
+                raise ValueError("处置说明不能超过 2000 字")
             created_rec = None
             accepted_rec_id = cand["accepted_record_id"]
             if decision == "accepted":
@@ -865,6 +880,9 @@ class SupplyStore:
                     "evidence_ids": ev_ids,
                 }, "采纳系统候选")
                 accepted_rec_id = created_rec["id"]
+            self._history(db, cand["package_id"], "candidate", cid, "处理候选", rev,
+                          {"previous_state": cand["state"], "decision": decision,
+                           "reason": reason, "revision": rev + 1, "record_id": accepted_rec_id})
             db.execute(
                 "UPDATE supply_candidates SET state=?,accepted_record_id=?,request_id=?,revision=revision+1,updated=? WHERE id=?",
                 (decision, accepted_rec_id, request_id, stamp, cid),
@@ -1136,9 +1154,22 @@ class SupplyStore:
         rows = sheet.get("rows") or []
         h_row = int(sheet.get("header_row") or 0)
         raw_indices = sheet.get("raw_row_indices") or []
-        row_filter = set(payload.get("row_indices") or [])
+        indices = payload.get("row_indices")
+        if indices is not None and (not isinstance(indices, list) or not indices or
+                                    any(type(i) is not int or not 0 <= i < len(rows) for i in indices)):
+            raise ValueError("筛选行为空或已失效，请重新筛选")
+        if payload.get("header_row", h_row) != h_row:
+            raise Conflict("表头已更改，请重新核对映射")
+        for column in col_map.values():
+            if column not in (None, "", -1) and (not str(column).isdigit() or int(column) >= len(headers)):
+                raise ValueError("来源列无效，请重新核对映射")
+        selected = sorted(set(indices)) if indices is not None else list(range(len(rows)))
         auto_create_obj = bool(payload.get("auto_create_objects", True))
-        max_rows = min(len(rows), int(payload.get("limit") or 500))
+        if "limit" in payload:
+            selected = selected[:max(0, int(payload["limit"]))]
+        if len(selected) > 500:
+            raise ValueError("每批最多 500 行，请先按列筛选后分批生成")
+        skipped = 0
 
         def cell(row: list, key: str) -> str:
             idx = col_map.get(key)
@@ -1161,31 +1192,17 @@ class SupplyStore:
                 r["name"].strip().lower(): r["id"]
                 for r in db.execute("SELECT id,name FROM supply_objects WHERE package_id=? AND archived=0", (pid,)).fetchall()
             }
-            for ri in range(max_rows):
-                if row_filter and ri not in row_filter:
-                    continue
+            current = db.execute("SELECT table_data_json FROM assets WHERE id=?", (aid,)).fetchone()
+            if not current or current[0] != asset.get("table_data_json"):
+                raise Conflict("工作表已更新，请刷新后重新核对")
+            for ri in selected:
                 row = rows[ri]
                 if not any(str(x if x is not None else "").strip() for x in row):
                     continue
-                obj_name = cell(row, "object_name")
-                oid = ""
-                if obj_name:
-                    key_name = obj_name.lower()
-                    if key_name in existing_objs:
-                        oid = existing_objs[key_name]
-                    elif auto_create_obj and len(obj_name) <= 120:
-                        oid = uid()
-                        db.execute(
-                            "INSERT INTO supply_objects(id,package_id,name,type_key,parent_id,revision,archived,created,updated) VALUES(?,?,?,?,?,1,0,?,?)",
-                            (oid, pid, obj_name[:120], "component", "", stamp, stamp),
-                        )
-                        existing_objs[key_name] = oid
-                        created_objects.append({"id": oid, "name": obj_name[:120]})
-
                 content: dict[str, Any] = {}
                 if record_kind == "property":
-                    mats = [x.strip() for x in cell(row, "material").replace("、", ",").replace("/", ",").split(",") if x.strip()]
-                    procs = [x.strip() for x in cell(row, "process").replace("、", ",").replace("/", ",").split(",") if x.strip()]
+                    mats = [x.strip() for x in cell(row, "material").replace("、", ",").replace("，", ",").split(",") if x.strip()]
+                    procs = [x.strip() for x in cell(row, "process").replace("、", ",").replace("，", ",").split(",") if x.strip()]
                     if mats:
                         content["materials"] = mats
                     if procs:
@@ -1205,7 +1222,7 @@ class SupplyStore:
                     if cell(row, "note") or cell(row, "summary"):
                         content["note"] = cell(row, "note") or cell(row, "summary")
                 elif record_kind == "manufacturing_constraint":
-                    content["constraint_category"] = cell(row, "constraint_category") or "注塑"
+                    content["constraint_category"] = cell(row, "constraint_category")
                     content["condition"] = cell(row, "condition")
                     content["limit_spec"] = cell(row, "limit_spec") or cell(row, "param_value")
                     content["consequence"] = cell(row, "consequence")
@@ -1213,13 +1230,13 @@ class SupplyStore:
                     content["bom_impact"] = cell(row, "bom_impact")
                     content["summary"] = cell(row, "summary") or cell(row, "note") or content["limit_spec"]
                 elif record_kind == "engineering_verification":
-                    content["stage"] = cell(row, "stage") or "工程初审"
-                    content["verdict"] = cell(row, "verdict") or "待复测"
+                    content["stage"] = cell(row, "stage")
+                    content["verdict"] = cell(row, "verdict")
                     content["defect_type"] = cell(row, "defect_type")
                     content["measured_value"] = cell(row, "measured_value") or cell(row, "param_value")
                     content["standard_value"] = cell(row, "standard_value")
                     content["action_plan"] = cell(row, "action_plan") or cell(row, "mitigation")
-                    content["summary"] = cell(row, "summary") or cell(row, "note") or f"{content['stage']}：{content['verdict']}"
+                    content["summary"] = cell(row, "summary") or cell(row, "note")
                 else:
                     summary = cell(row, "summary") or cell(row, "note") or "；".join(
                         f"{headers[ci]}:{row[ci]}" for ci in range(min(len(headers), len(row))) if str(row[ci] if row[ci] is not None else "").strip()
@@ -1228,7 +1245,12 @@ class SupplyStore:
                     if cell(row, "explanation"):
                         content["explanation"] = cell(row, "explanation")
 
-                if not content:
+                if record_kind != "property":
+                    for key in ("param_name", "param_value", "param_unit", "condition"):
+                        if cell(row, key):
+                            content[key] = cell(row, key)
+                if not any(content.values()):
+                    skipped += 1
                     continue
                 trimmed_idx = h_row + 1 + ri
                 orig_idx = raw_indices[trimmed_idx] if trimmed_idx < len(raw_indices) else trimmed_idx
@@ -1241,19 +1263,39 @@ class SupplyStore:
                     "raw_row_index": orig_idx,
                     "header_row_index": raw_indices[h_row] if h_row < len(raw_indices) else h_row,
                     "columns": headers,
+                    "column_map": col_map,
                 }
+                # A repeated submission must not recreate a previously decided proposal.
+                source_key = [aid, actual_sid, orig_idx, h_row, record_kind, col_map, auto_create_obj]
+                cid = hashlib.sha256(json.dumps(source_key, sort_keys=True).encode()).hexdigest()[:32]
+                if db.execute("SELECT 1 FROM supply_candidates WHERE id=?", (cid,)).fetchone():
+                    skipped += 1
+                    continue
+                obj_name = cell(row, "object_name")
+                oid = ""
+                if obj_name:
+                    key_name = obj_name.lower()
+                    if key_name in existing_objs:
+                        oid = existing_objs[key_name]
+                    elif auto_create_obj and len(obj_name) <= 120:
+                        oid = uid()
+                        db.execute(
+                            "INSERT INTO supply_objects(id,package_id,name,type_key,parent_id,revision,archived,created,updated) VALUES(?,?,?,?,?,1,0,?,?)",
+                            (oid, pid, obj_name[:120], "component", "", stamp, stamp),
+                        )
+                        existing_objs[key_name] = oid
+                        created_objects.append({"id": oid, "name": obj_name[:120]})
                 eid = uid()
                 db.execute(
                     "INSERT INTO supply_evidence(id,package_id,asset_id,object_id,locator_kind,locator_json,quote,extraction_method,revision,archived,created,updated) VALUES(?,?,?,?,?,?,?,?,1,0,?,?)",
                     (eid, pid, aid, oid, "table_row", json.dumps(loc, ensure_ascii=False), f"{sheet.get('name', '')} 原第{orig_idx + 1}行：{line_preview}", "table_batch_map", stamp, stamp),
                 )
-                cid = uid()
                 db.execute(
                     "INSERT INTO supply_candidates(id,package_id,asset_id,object_id,proposed_kind,proposed_content_json,evidence_ids_json,state,accepted_record_id,request_id,revision,created,updated) VALUES(?,?,?,?,?,?,?,'pending','','',1,?,?)",
                     (cid, pid, aid, oid, record_kind, json.dumps(content, ensure_ascii=False), json.dumps([eid]), stamp, stamp),
                 )
                 created.append(self._row_to_candidate(db.execute("SELECT * FROM supply_candidates WHERE id=?", (cid,)).fetchone()))
-        return {"created": created, "created_count": len(created), "created_objects": created_objects}
+        return {"created": created, "created_count": len(created), "created_objects": created_objects, "skipped_count": skipped}
 
     def batch_resolve_candidates(self, pid: str, payload: dict) -> dict[str, Any]:
         """Resolve multiple pending candidates in one request (accepted / rejected / deferred)."""
@@ -1273,6 +1315,9 @@ class SupplyStore:
                 r["id"]: r["revision"]
                 for r in db.execute("SELECT id, revision FROM supply_candidates WHERE package_id=?", (pid,)).fetchall()
             }
+        revisions = payload.get("revisions", rev_map)
+        if not isinstance(revisions, dict):
+            raise ValueError("候选版本无效")
         for cid in dict.fromkeys(str(x).strip() for x in ids if str(x).strip()):
             try:
                 if cid not in rev_map:
@@ -1280,9 +1325,10 @@ class SupplyStore:
                 res = self.resolve_candidate(
                     cid,
                     {
-                        "revision": rev_map[cid],
+                        "revision": revisions.get(cid),
                         "decision": decision,
                         "request_id": uid(),
+                        "reason": payload.get("reason", ""),
                         "record_patch": {"review_state": review_state, "author": author},
                     },
                 )

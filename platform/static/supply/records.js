@@ -213,6 +213,7 @@
                 <label>参数名称<input name="param_name" list="v04ParamOpts" placeholder="如：壁厚"><datalist id="v04ParamOpts">${(Y.profiles.getField(ctx, 'param')?.options || []).map(x => `<option value="${esc(x)}">`).join('')}</datalist></label>
                 <label>数值与单位<div class="v04-inline2"><input name="param_value" placeholder="如：1.4"><select name="param_unit">${(Y.profiles.getField(ctx, 'param')?.unit_options || ['mm', '℃', '无']).map(u => `<option>${esc(u)}</option>`).join('')}</select></div></label>
               </div>
+              <label>适用条件<input name="param_condition" placeholder="如温度、适用部位或测试前提"></label>
               <div class="v06-extra-params">
                 ${(state.extraParams || []).map((ep, idx) => `<div class="v06-param-row" data-extra-param-row="${idx}">
                   <input data-ep-field="name" data-ep-idx="${idx}" list="v04ParamOpts" value="${esc(ep.name)}" placeholder="参数名（如：拔模斜度）">
@@ -290,15 +291,19 @@
       if (c.color_name || c.color_code) parts.push(`色彩:${[c.color_name, c.color_code].filter(Boolean).join(' ')}`);
       if (c.finish_effect) parts.push('质感:' + c.finish_effect);
       if (Array.isArray(c.params) && c.params.length) {
-        parts.push('参数:' + c.params.map(p => `${p.name || '参数'}:${p.value || ''}${p.unit || ''}${p.condition ? `(${p.condition})` : ''}`).join('，'));
+        parts.push('参数:' + c.params.map(p => `${p.name || '参数'}:${p.value ?? ''}${p.unit || ''}${p.condition ? `(${p.condition})` : ''}`).join('，'));
       } else if (c.param_name) {
-        parts.push(`${c.param_name}:${c.param_value || ''}${c.param_unit || ''}`);
+        parts.push(`${c.param_name}:${c.param_value ?? ''}${c.param_unit || ''}`);
       }
       if (c.constraint_category || c.limit_spec) parts.push(`[${c.constraint_category || 'DFM'}] ${c.limit_spec || ''}`);
+      if (c.target_group) parts.push('人群或场景:' + c.target_group);
+      if (c.polarity) parts.push('倾向:' + c.polarity);
+      if (c.consequence) parts.push('后果:' + c.consequence);
+      if (c.bom_impact) parts.push('成本影响:' + c.bom_impact);
       if (c.condition) parts.push('条件:' + c.condition);
       if (c.mitigation) parts.push('建议:' + c.mitigation);
       if (c.stage || c.verdict) parts.push(`[${c.stage || '验证'}·${c.verdict || ''}]${c.defect_type ? ' ' + c.defect_type : ''}`);
-      if (c.measured_value) parts.push(`实测:${c.measured_value}${c.standard_value ? ' / 标准:' + c.standard_value : ''}`);
+      if (c.measured_value === 0 || c.measured_value) parts.push(`实测:${c.measured_value}${c.standard_value === 0 || c.standard_value ? ' / 标准:' + c.standard_value : ''}`);
       if (c.action_plan) parts.push('整改:' + c.action_plan);
       if (c.semantics?.length) parts.push('感性:' + c.semantics.join('、'));
       if (c.explanation) parts.push(c.explanation);
@@ -411,6 +416,16 @@
           box.hidden = false;
           return;
         }
+        if (event.target.closest('[data-add-parameter]')) {
+          const list = event.target.closest('form').querySelector('[data-parameter-list]');
+          list.insertAdjacentHTML('beforeend', parameterRow({}));
+          list.lastElementChild.querySelector('textarea').focus();
+          return;
+        }
+        if (event.target.closest('[data-remove-parameter]')) {
+          event.target.closest('[data-parameter]').remove();
+          return;
+        }
         const addParamBtn = event.target.closest('[data-v06-add-param]');
         if (addParamBtn) {
           state.extraParams = [...(state.extraParams || []), { name: '', value: '', unit: 'mm', condition: '' }];
@@ -432,10 +447,7 @@
           if (!rec) return;
           const box = editRecBtn.closest('.v04-rec-card').querySelector('.v04-rec-detail');
           const c = rec.content || {};
-          const existingParams = Array.isArray(c.params) && c.params.length
-            ? c.params
-            : (c.param_name ? [{ name: c.param_name, value: c.param_value || '', unit: c.param_unit || '', condition: '' }] : []);
-          const paramsText = existingParams.map(p => [p.name, p.value, p.unit, p.condition].filter(Boolean).join(' | ')).join('\n');
+          const existingParams = parametersOf(c);
           box.innerHTML = `<form class="v06-full-edit-form" data-v06-full-edit="${esc(rec.id)}">
             ${rec.record_kind === 'property' ? `
               <label>材料（逗号分隔）<input name="materials" value="${esc((c.materials || []).join(', '))}"></label>
@@ -445,7 +457,8 @@
                 <label>色号/色值<input name="color_code" value="${esc(c.color_code || '')}"></label>
                 <label>表面质感<input name="finish_effect" value="${esc(c.finish_effect || '')}"></label>
               </div>
-              <label>多组参数（每行：参数名 | 数值 | 单位 | 条件）<textarea name="params_lines" rows="3">${esc(paramsText)}</textarea></label>
+              <div data-parameter-list>${existingParams.map(parameterRow).join('')}</div>
+              <button type="button" class="button small" data-add-parameter>＋ 添加参数</button>
               <label>备注说明<textarea name="note" rows="2">${esc(c.note || '')}</textarea></label>
             ` : rec.record_kind === 'manufacturing_constraint' ? `
               <div class="v04-grid2">
@@ -463,8 +476,8 @@
                 <label>缺陷分类<input name="defect_type" value="${esc(c.defect_type || '')}"></label>
               </div>
               <div class="v04-grid2">
-                <label>实测值<input name="measured_value" value="${esc(c.measured_value || '')}"></label>
-                <label>标准值<input name="standard_value" value="${esc(c.standard_value || '')}"></label>
+                <label>实测值<input name="measured_value" value="${esc(c.measured_value ?? '')}"></label>
+                <label>标准值<input name="standard_value" value="${esc(c.standard_value ?? '')}"></label>
               </div>
               <label>整改措施<textarea name="action_plan" rows="2">${esc(c.action_plan || '')}</textarea></label>
               <label>摘要<input name="summary" value="${esc(c.summary || '')}"></label>
@@ -543,17 +556,14 @@
           const reason = String(fd.get('reason') || '').trim();
           if (!reason) throw new Error('请填写更正原因');
           const nextContent = { ...(rec.content || {}) };
-          const splitCsv = v => String(v || '').split(/[,，、/]/).map(s => s.trim()).filter(Boolean);
+          const splitCsv = v => String(v || '').split(/[,，、]/).map(s => s.trim()).filter(Boolean);
           if (rec.record_kind === 'property') {
             nextContent.materials = splitCsv(fd.get('materials'));
             nextContent.processes = splitCsv(fd.get('processes'));
             nextContent.color_name = String(fd.get('color_name') || '').trim();
             nextContent.color_code = String(fd.get('color_code') || '').trim();
             nextContent.finish_effect = String(fd.get('finish_effect') || '').trim();
-            const parsedParams = String(fd.get('params_lines') || '').split('\n').map(l => l.trim()).filter(Boolean).map(line => {
-              const seg = line.split('|').map(s => s.trim());
-              return { name: seg[0] || '参数', value: seg[1] || '', unit: seg[2] || '', condition: seg[3] || '' };
-            });
+            const parsedParams = readParameters(event.target, rec.content);
             nextContent.params = parsedParams;
             if (parsedParams[0]) {
               nextContent.param_name = parsedParams[0].name;
@@ -626,29 +636,32 @@
           if (fd.get('color_code')) content.color_code = String(fd.get('color_code')).trim();
           if (fd.get('finish_effect')) content.finish_effect = String(fd.get('finish_effect')).trim();
           const allParams = [];
+          if (fd.get('param_condition') && !fd.get('param_name') && !fd.get('param_value')) throw new Error('请为适用条件填写参数名称或数值');
           if (fd.get('param_name') || fd.get('param_value')) {
             const p0 = {
               name: String(fd.get('param_name') || '参数').trim(),
               value: String(fd.get('param_value') || '').trim(),
               unit: String(fd.get('param_unit') || '').trim(),
-              condition: '',
+              condition: String(fd.get('param_condition') || '').trim(),
             };
             allParams.push(p0);
-            content.param_name = p0.name;
-            content.param_value = p0.value;
-            content.param_unit = p0.unit;
           }
           for (const ep of (state.extraParams || [])) {
-            if (String(ep.name || '').trim() || String(ep.value || '').trim()) {
+            if (String(ep.name || '').trim() || String(ep.value ?? '').trim()) {
               allParams.push({
                 name: String(ep.name || '参数').trim(),
-                value: String(ep.value || '').trim(),
+                value: String(ep.value ?? '').trim(),
                 unit: String(ep.unit || '').trim(),
                 condition: String(ep.condition || '').trim(),
               });
             }
           }
-          if (allParams.length) content.params = allParams;
+          if (allParams.length) {
+            content.params = allParams;
+            content.param_name = allParams[0].name;
+            content.param_value = allParams[0].value;
+            content.param_unit = allParams[0].unit;
+          }
           if (fd.get('note')) content.note = String(fd.get('note')).trim();
         } else if (state.activeKind === 'manufacturing_constraint') {
           content.constraint_category = String(fd.get('constraint_category') || '注塑').trim();
@@ -747,5 +760,32 @@
     };
   }
 
-  Y.records = { mountRecordEditor, KIND_LABELS };
+  function parametersOf(c) {
+    if (c.params?.length) return c.params;
+    if (!c.param_name && c.param_value == null) return [];
+    return [{ name: c.param_name, value: c.param_value, unit: c.param_unit, condition: c.param_condition ?? c.condition }];
+  }
+
+  const parameterLabels = {name: '参数名', value: '原值或公式', unit: '单位', condition: '适用条件'};
+  function parameterRow(p, i = -1) {
+    return `<div class="v063-param" data-parameter="${i}">
+      ${Object.entries(parameterLabels).map(([key, label]) => `<label>${label}<textarea rows="1" data-param-key="${key}">${esc(p[key])}</textarea></label>`).join('')}
+      <button type="button" class="link-btn danger" data-remove-parameter>移除</button></div>`;
+  }
+
+  function readParameters(form, content) {
+    const original = parametersOf(content);
+    return [...form.querySelectorAll('[data-parameter]')].map(row => {
+      const p = { ...original[Number(row.dataset.parameter)] };
+      for (const input of row.querySelectorAll('[data-param-key]')) {
+        const k = input.dataset.paramKey;
+        // No-op edits keep numeric zero, missing fields and source-specific metadata.
+        if (input.value !== String(p[k] ?? '').replace(/\r\n?/g, '\n')) p[k] = input.value;
+      }
+      if (!String(p.name ?? '').trim() && !String(p.value ?? '').trim()) throw new Error('请填写参数名或数值，或移除空行');
+      return p;
+    });
+  }
+
+  Y.records = { mountRecordEditor, KIND_LABELS, parametersOf, parameterRow, readParameters };
 })();

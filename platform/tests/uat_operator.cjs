@@ -15,7 +15,7 @@ const { execFileSync } = require('node:child_process');
   const browser=await chromium.launch({headless:true,executablePath:process.env.EDGE_PATH});
   const page=await browser.newPage({viewport:{width:1440,height:900},acceptDownloads:true});
   const errors=[],remote=[];
-  const report={kind:'代理操作验收',approval:'awaiting user confirmation',target_version:'0.6.2',cases:[]};
+  const report={kind:'代理操作验收',approval:'awaiting user confirmation',target_version:'0.6.3',cases:[]};
   if (process.env.RESUME_UAT==='1') {
     const prior=JSON.parse(await fs.readFile(path.join(output,'代理UAT结果.json'),'utf8'));
     report.cases=prior.cases.filter(item=>item.passed);

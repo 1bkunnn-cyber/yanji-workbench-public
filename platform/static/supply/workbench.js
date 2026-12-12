@@ -262,6 +262,122 @@
     });
   }
 
+  const states = {pending:'待确认', accepted:'已采纳', rejected:'已拒绝', deferred:'已暂缓'};
+  const reviewFilters = new Map();
+  const reviewDrafts = new Map();
+
+  function describeProposal(content) {
+    const labels = {object_clue:'对象线索', materials:'材料', processes:'工艺', color_name:'颜色', color_code:'色号',
+      finish_effect:'表面', summary:'摘要', note:'备注', explanation:'说明', condition:'条件', stage:'阶段',
+      verdict:'结论', measured_value:'实测', standard_value:'标准', limit_spec:'限制', constraint_category:'约束类别',
+      consequence:'后果', mitigation:'建议', action_plan:'整改', defect_type:'缺陷', bom_impact:'成本影响',
+      param_value:'参数值', param_unit:'单位', param_name:'参数名', semantics:'感性词'};
+    const lines = Object.entries(content).filter(([k,v]) => labels[k] && v != null && v !== '' &&
+      !(content.params?.length && k.startsWith('param_'))).map(([k,v]) => labels[k] + ' · ' + (Array.isArray(v) ? v.join('、') : v));
+    for (const p of content.params || []) lines.push(`${p.name || '参数'} · ${p.value ?? ''} ${p.unit ?? ''}${p.condition ? '（'+p.condition+'）' : ''}`);
+    return `<div class="v063-values">${lines.map(v => '<span>'+esc(v)+'</span>').join('')}</div>
+      <details><summary>完整字段</summary><code>${esc(JSON.stringify(content))}</code></details>`;
+  }
+
+  function correctionFields(content) {
+    const keys = { materials:'材料', processes:'工艺', color_name:'色彩', color_code:'色号', finish_effect:'表面',
+      summary:'摘要', explanation:'说明', stage:'阶段', verdict:'结论', measured_value:'实测值', standard_value:'标准值',
+      condition:'条件', constraint_category:'约束类别', limit_spec:'限制', consequence:'后果', mitigation:'建议', action_plan:'整改' };
+    const inputs = Object.entries(keys).filter(([k]) => k in content).map(([k, label]) => {
+      const values = Array.isArray(content[k]) ? content[k] : [content[k]];
+      return values.map((value,i) => `<label>${label}<textarea rows="1" data-fix="${k}" data-item="${i}">${esc(value)}</textarea></label>`).join('');
+    }).join('');
+    const params = content.params?.map(Y.records.parameterRow).join('') || '';
+    if (!inputs && !params) return '';
+    return `<details class="v063-fix"><summary>采纳前修正字段</summary>
+      <div class="v04-grid2">${inputs}</div>${params}<small>只修改采纳结果，原始候选保留。请填写处置说明。</small></details>`;
+  }
+
+  function editedFields(card) {
+    return [...card.querySelectorAll('.v063-fix textarea')].filter(el => el.defaultValue !== el.value);
+  }
+
+  function correctedContent(card, original) {
+    const changes = {};
+    for (const el of editedFields(card)) {
+      const key = el.dataset.fix;
+      if (!key) {
+        changes.params = Y.records.readParameters(card, original);
+        const first = changes.params[0];
+        Object.assign(changes, {param_name:first.name, param_value:first.value, param_unit:first.unit});
+      } else if (Array.isArray(original[key])) {
+        changes[key] ||= [...original[key]];
+        changes[key][Number(el.dataset.item)] = el.value;
+      } else {
+        changes[key] = el.value;
+        if (['limit_spec','measured_value'].includes(key) && original.param_value === original[key]) changes.param_value = el.value;
+      }
+    }
+    return changes;
+  }
+
+  function reviewControls(pane, pid) {
+    const search = pane.querySelector('#candidateSearch');
+    if (!search) return;
+    const state = pane.querySelector('#candidateState');
+    const quick = pane.querySelector('#candidateSource');
+    const all = pane.querySelector('#v06SelectAllCands');
+    const cards = [...pane.querySelectorAll('[data-cand-id]')];
+    const prior = reviewFilters.get(pid);
+    if (prior) {
+      search.value = prior.text;
+      state.value = prior.state;
+      quick.value = prior.source;
+      if (!quick.value) quick.value = '';
+    }
+    function filter() {
+      const query = search.value.trim().toLowerCase();
+      reviewFilters.set(pid, {text:search.value, state:state.value, source:quick.value});
+      let count = 0;
+      for (const card of cards) {
+        card.hidden = Boolean((state.value && card.dataset.state !== state.value) ||
+          (quick.value && card.dataset.asset !== quick.value) || ![...card.querySelectorAll('.v04-candidate-source,.v063-quote,.v063-values,.v063-decision,code')].some(el => el.textContent.toLowerCase().includes(query)));
+        if (!card.hidden) count++;
+        const check = card.querySelector('.v06-cand-chk');
+        if (check && card.hidden) check.checked = false;
+      }
+      pane.querySelector('#candidateCount').textContent = `匹配 ${count} / ${cards.length} 条`;
+      selection();
+    }
+    function selection() {
+      if (!all) return;
+      const checks = [...pane.querySelectorAll('[data-cand-id]:not([hidden]) .v06-cand-chk')];
+      const n = checks.filter(x => x.checked).length;
+      all.disabled = !checks.length;
+      all.checked = n > 0 && n === checks.length;
+      all.indeterminate = n > 0 && n < checks.length;
+      pane.querySelector('#selectedCount').textContent = `已选 ${n}`;
+    }
+    for (const card of cards) {
+      const reason = card.querySelector('[data-cand-note]');
+      if (!reason) continue;
+      const object = card.querySelector('select');
+      const key = card.dataset.candId + ':' + card.dataset.rev;
+      const draft = reviewDrafts.get(key);
+      if (draft) { reason.value = draft.reason; object.value = draft.object; }
+      const fields = [...card.querySelectorAll('.v063-fix textarea')];
+      if (draft?.fields) fields.forEach((el,i) => { el.value = draft.fields[i] ?? el.value; });
+      const remember = () => reviewDrafts.set(key, {reason:reason.value, object:object.value, fields:fields.map(el=>el.value)});
+      fields.forEach(el=>el.addEventListener('input', remember));
+      reason.addEventListener('input', remember);
+      object.addEventListener('change', remember);
+      card.querySelector('.v06-cand-chk').addEventListener('change', selection);
+    }
+    all?.addEventListener('change', () => {
+      pane.querySelectorAll('[data-cand-id]:not([hidden]) .v06-cand-chk').forEach(c => { c.checked = all.checked; });
+      selection();
+    });
+    search.addEventListener('input', filter);
+    quick.addEventListener('change', filter);
+    state.addEventListener('change', filter);
+    filter();
+  }
+
   async function renderDeliveryEntry() {
     if (WB.entry !== 'delivery') return;
     rememberDeliveryPosition();
@@ -273,8 +389,8 @@
     WB.abortCtrl = ctrl;
     const current = () => !ctrl.signal.aborted && WB.abortCtrl === ctrl && S.view === 'package' && S.package?.id === pid;
     const [candRes, issRes, objRes, relationRes, evidenceRes, progressRes, exportsRes, recRes] = await Promise.all([
-      Y.api.listCandidates(pid).catch(() => ({ candidates: [] })),
-      Y.api.getIssues(pid, WB.showHistoryIssues).catch(() => ({ open_threads: [], threads: [], missing: '' })),
+      Y.api.listCandidates(pid),
+      Y.api.getIssues(pid, WB.showHistoryIssues),
       Y.api.listObjects(pid).catch(() => ({ objects: WB.objectsCache })),
       Y.api.listRelations(pid),
       Y.api.listEvidence(pid),
@@ -292,6 +408,7 @@
     const openThreads = issRes.open_threads || [];
     const relations = relationRes.relations || [];
     const relationEvidence = evidenceRes.evidence || [];
+    const evidenceIndex = new Map(relationEvidence.map(ev => [ev.id, ev]));
     const counts = progressRes.counts;
     const snapshots = (exportsRes.exports || []).filter(x => x.expires_at * 1000 > Date.now());
     const assetName = id => { const a = (S.assets || []).find(x => x.id === id); return a ? `${a.relative_path} · V${a.version_number || 1}` : id; };
@@ -303,7 +420,7 @@
     const progressOpen = pPane.querySelector('#v05ProgressDetails')?.open || false;
     pPane.innerHTML = `<div class="v04-dir-pane" data-review-package="${esc(pid)}">
       <div class="v04-box-head"><h2>待确认候选与根问题台账 (${cands.filter(c => c.state === 'pending').length} 条待确认候选 · ${openThreads.length} 个未解决根问题)</h2>
-        <div class="actions"><label style="font-size:12px"><input type="checkbox" id="v04HistIssuesToggle" ${WB.showHistoryIssues ? 'checked' : ''}> 含历史版问题</label><details><summary>候选生成与模型设置</summary><button type="button" class="button small" id="v04ExtractCandsBtn">🔍 规则提取候选</button><button type="button" class="button small" id="v06LlmConfigBtn">⚙ 本地/私有模型配置</button><button type="button" class="button small primary" id="v06LlmExtractBtn">✦ 模型预抽取当前文件</button></details></div>
+        <div class="actions"><label style="font-size:12px"><input type="checkbox" id="v04HistIssuesToggle" ${WB.showHistoryIssues ? 'checked' : ''}> 含历史版问题</label><details><summary>候选生成与模型设置</summary><button type="button" class="button small" id="v04ExtractCandsBtn">规则提取全包候选</button><button type="button" class="button small" id="v06LlmConfigBtn">⚙ 本地/私有模型配置</button><button type="button" class="button small primary" id="v06LlmExtractBtn">✦ 模型预抽取当前文件</button></details></div>
       </div>
       <p class="muted" id="v04ReviewCounts">另有 ${(recRes.records || []).filter(r => r.review_state !== 'confirmed').length} 条专业记录待核实、${relations.filter(r => r.review_state !== 'confirmed').length} 条资料对应待确认。候选、记录与根问题分别统计，不代表业务事实已确认。</p>
       <details class="v04-box" id="v05ProgressDetails" ${progressOpen ? 'open' : ''}><summary><strong>本批整理进度（当前有效版本）</strong> · 资料 ${counts.total} 份 · 已清点 ${counts.inventory_checked} 份 · 可读 ${counts.readable} 份 · 无法读取 ${counts.unreadable} 份 · 本人已核实 ${counts.professional_confirmed} 份</summary><small>清点、可读性和专业确认分别记录；接收原件不代表已核实。</small>
@@ -318,16 +435,24 @@
         ${relations.map(r => `<div class="event"><span>${esc(assetName(r.from_asset_id))} → ${esc(({responds_to:'回应或依据',same_scheme_view:'同方案不同视角',reviews:'评审针对',adopts:'采用',supersedes:'替代',related:'其他关联'})[r.relation_kind])} → ${esc(assetName(r.to_asset_id))} · ${r.review_state === 'confirmed' ? '已确认' : '待确认'}<br>${esc(r.note)} · 对象：${esc(objs.find(o => o.id === r.object_id)?.name || '未绑定')} · 依据 ${r.evidence_ids.length} 处</span><div>${r.review_state !== 'confirmed' ? `<button class="button small" data-v05-confirm-relation="${esc(r.id)}" data-revision="${r.revision}">本人确认</button>` : ''}<button class="button small" data-v05-archive-relation="${esc(r.id)}" data-revision="${r.revision}">归档</button></div></div>`).join('') || '<p class="muted">尚无对应关系。</p>'}
       </details>
       <section class="v04-box">
-        <div class="v04-box-head"><strong>系统候选队列（带来源行/引文分组，采纳后生成正式记录；暂缓 ${cands.filter(c => c.state === 'deferred').length} 条可继续处理）</strong>
-          ${cands.some(c => ['pending', 'deferred'].includes(c.state)) ? `<div class="v06-batch-bar"><label style="font-size:12px"><input type="checkbox" id="v06SelectAllCands"> 全选待确认/暂缓</label><button type="button" class="button small primary" data-v06-batch-cand="accepted">批量采纳</button><button type="button" class="button small" data-v06-batch-cand="deferred">批量暂缓</button><button type="button" class="button small danger" data-v06-batch-cand="rejected">批量拒绝</button></div>` : ''}
+        <strong>候选核对 · 暂缓 ${cands.filter(c => c.state === 'deferred').length} 条</strong>
+        ${cands.length ? `<div class="v063-filters">
+          <select id="candidateState" aria-label="候选状态"><option value="">全部状态</option>${Object.entries(states).map(([k,v]) => `<option value="${k}">${v} (${cands.filter(c=>c.state===k).length})</option>`).join('')}</select>
+          <select id="candidateSource" aria-label="来源文件"><option value="">全包来源</option>${[...new Set(cands.map(c=>c.asset_id))].map(id=>`<option value="${esc(id)}">${esc(assetName(id))}</option>`).join('')}</select>
+          <input id="candidateSearch" type="search" aria-label="查找候选" placeholder="查找原文、参数或说明">
+          <small id="candidateCount" role="status"></small></div>` : ''}
+        <div class="v04-box-head">
+          ${cands.some(c => ['pending', 'deferred'].includes(c.state)) ? `<div class="v06-batch-bar"><label style="font-size:12px"><input type="checkbox" id="v06SelectAllCands"> 全选匹配项 · <span id="selectedCount"></span></label><button type="button" class="button small primary" data-v06-batch-cand="accepted">批量采纳</button><button type="button" class="button small" data-v06-batch-cand="deferred">批量暂缓</button><button type="button" class="button small danger" data-v06-batch-cand="rejected">批量拒绝</button></div>` : ''}
         </div>
-        ${cands.map(c => `<div class="v04-rec-card" data-cand-id="${esc(c.id)}">
-          <div class="v04-rec-top"><b>${['pending', 'deferred'].includes(c.state) ? `<input type="checkbox" class="v06-cand-chk" value="${esc(c.id)}" style="margin-right:6px">` : ''}${esc(c.proposed_kind)}</b><span>${esc(({pending:'待确认',accepted:'已采纳',rejected:'已拒绝',deferred:'已暂缓'})[c.state] || c.state)} · v${c.revision}</span></div>
+        ${cands.map(c => `<div class="v04-rec-card" data-cand-id="${esc(c.id)}" data-state="${esc(c.state)}" data-rev="${c.revision}" data-asset="${esc(c.asset_id)}">
+          <div class="v04-rec-top"><b>${['pending', 'deferred'].includes(c.state) ? `<input type="checkbox" class="v06-cand-chk" value="${esc(c.id)}" style="margin-right:6px">` : ''}${esc(Y.records.KIND_LABELS[c.proposed_kind] || c.proposed_kind)}</b><span>${esc(states[c.state])} · v${c.revision}</span></div>
           <div class="v04-candidate-source">来源：${esc(assetName(c.asset_id))} ${(c.evidence_ids || []).map(id => `<button type="button" class="link-btn" data-jump-ev="${esc(id)}">查看原文定位</button>`).join('')}</div>
-          <div class="v04-rec-body"><small class="muted">原候选（系统建议，保留原值）</small><div>${esc(JSON.stringify(c.proposed_content))}</div></div>
-          ${candidateRecords.has(c.accepted_record_id) ? `<div class="v04-rec-body"><small class="muted">人工采纳结果 · ${candidateRecords.get(c.accepted_record_id).review_state === 'confirmed' ? '已核实' : '待核实'}</small><div>${esc(JSON.stringify(Object.fromEntries(Object.entries(candidateRecords.get(c.accepted_record_id).content).filter(([key]) => !['raw_proposed', 'candidate_id'].includes(key)))))}</div></div>` : ''}
-          ${['pending', 'deferred'].includes(c.state) ? `<div class="v04-grid2" style="margin-top:6px"><select data-cand-obj="${esc(c.id)}"><option value="">暂不绑定对象</option>${objs.map(o => `<option value="${esc(o.id)}" ${o.id === c.object_id ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select><input data-cand-note="${esc(c.id)}" placeholder="采纳修正说明（可选，保留原候选值）"></div>
-            <div class="v04-rec-actions" style="margin-top:6px"><button type="button" class="button small primary" data-cand-act="accepted:${esc(c.id)}">接受 / 修正采纳</button><button type="button" class="button small" data-cand-act="deferred:${esc(c.id)}">暂缓</button><button type="button" class="button small danger" data-cand-act="rejected:${esc(c.id)}">拒绝</button></div>` : ''}
+          ${(c.evidence_ids || []).map(id => evidenceIndex.get(id)).filter(Boolean).map(ev => `<blockquote class="v063-quote">${esc(ev.quote || ev.locator_kind)}</blockquote>`).join('')}
+          <div class="v04-rec-body">${describeProposal(c.proposed_content)}</div>
+          ${(c.decisions || []).map(d => `<small class="v063-decision">v${d.revision} · ${esc(states[d.decision])} ${esc(d.reason)}</small>`).join('')}
+          ${candidateRecords.has(c.accepted_record_id) ? `<div class="v04-rec-body"><small class="muted">人工采纳结果 · ${candidateRecords.get(c.accepted_record_id).review_state === 'confirmed' ? '已核实' : '待核实'}</small><div>${describeProposal(Object.fromEntries(Object.entries(candidateRecords.get(c.accepted_record_id).content).filter(([key]) => !['raw_proposed', 'candidate_id'].includes(key))))}</div></div>` : ''}
+          ${['pending', 'deferred'].includes(c.state) ? `${correctionFields(c.proposed_content)}<div class="v04-grid2" style="margin-top:6px"><select data-cand-obj="${esc(c.id)}"><option value="">暂不绑定对象</option>${objs.map(o => `<option value="${esc(o.id)}" ${o.id === c.object_id ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select><input data-cand-note="${esc(c.id)}" maxlength="2000" placeholder="处置说明（可选，暂缓和拒绝也保留）"></div>
+            <div class="v04-rec-actions" style="margin-top:6px"><button type="button" class="button small primary" data-cand-act="accepted:${esc(c.id)}">采纳为待核实记录</button><button type="button" class="button small" data-cand-act="deferred:${esc(c.id)}">暂缓</button><button type="button" class="button small danger" data-cand-act="rejected:${esc(c.id)}">拒绝</button></div>` : ''}
         </div>`).join('') || '<p class="muted">暂无系统候选；点击上方“提取当前包候选”可按原文/表格行生成。</p>'}
       </section>
       <section class="v04-box"><strong>根问题线程（按当前有效版聚合并折算回复）</strong>
@@ -340,9 +465,22 @@
         <p class="muted">允许资料包尚有缺项时提交。缺失说明：${esc(issRes.missing || '无记录')}</p>
         <div class="actions"><button type="button" class="button primary" data-w-action="export-dialog">打开范围导出面板</button><button type="button" class="button" data-action="package-info">维护缺项与提交状态</button></div>
       </section>
+      ${snapshots.length ? `<details class="v04-box" id="deliveryCopies">
+        <summary>重新下载交付快照（${snapshots.length}）</summary>
+        <p class="muted">若浏览器未保存，请重下同一批次，或从资料目录的 exports 文件夹取出下列 ZIP。请在过期前另存。</p>
+        ${snapshots.map(s => `<div class="v04-rec-card">
+          <b>${esc(s.created)} · ${s.manifest.includes_originals ? '含原件' : '不含原件'}</b>
+          <span> · ${esc(s.manifest.counts?.assets ?? '—')} 份资料 · ${esc(s.manifest.counts?.records ?? '—')} 条记录</span>
+          <p><code>v04-${esc(pid.slice(0,8))}-${esc(s.id.slice(0,10))}.zip</code></p>
+          <a download href="/api/v04/exports/${encodeURIComponent(s.id)}/download">重新下载</a> · ${esc(new Date(s.expires_at*1000).toLocaleTimeString())} 前有效
+        </div>`).join('')}
+      </details>` : ''}
       <section class="v04-box"><strong>交付批次变化</strong><p class="muted">比较尚未过期的本机快照；导出范围不同也会造成增减，结果需要结合各自清单判断。</p>
       ${snapshots.length >= 2 ? `<form id="v05DiffForm"><label>较早批次<select name="before">${snapshots.map((s, i) => `<option value="${esc(s.id)}" ${i === 1 ? 'selected' : ''}>${esc(s.created)} · ${esc(s.manifest.scope || '')} · ${esc(s.id.slice(0,8))}</option>`).join('')}</select></label><label>较新批次<select name="after">${snapshots.map((s, i) => `<option value="${esc(s.id)}" ${i === 0 ? 'selected' : ''}>${esc(s.created)} · ${esc(s.manifest.scope || '')} · ${esc(s.id.slice(0,8))}</option>`).join('')}</select></label><button type="submit" class="button small">比较批次</button></form><div id="v05DiffResult"></div>` : '<p class="muted">至少需要两次未过期的快照。</p>'}</section>
     </div>`;
+    const originals = new Map(cands.map(c => [c.id, c.proposed_content]));
+    pPane.querySelectorAll('[data-cand-id]').forEach(card => { card.proposal = originals.get(card.dataset.candId); });
+    reviewControls(pPane, pid);
     pPane.scrollTop = WB.deliveryPositions.get(pid) || 0;
   }
 
@@ -430,14 +568,20 @@
       const candAct = e.target.closest('[data-cand-act]');
       if (candAct) {
         const [decision, cid] = candAct.dataset.candAct.split(':');
-        const cands = (await Y.api.listCandidates(S.package.id)).candidates || [];
-        const cand = cands.find(c => c.id === cid);
-        if (cand) {
+        const card = candAct.closest('[data-cand-id]');
+        if (card) {
           const objSel = document.querySelector(`[data-cand-obj="${cid}"]`)?.value || '';
           const noteEdit = document.querySelector(`[data-cand-note="${cid}"]`)?.value.trim() || '';
-          const patch = { ...(objSel ? { object_id: objSel } : {}), ...(noteEdit ? { content: { note: noteEdit } } : {}) };
+          const content = correctedContent(card, card.proposal);
+          if (editedFields(card).length && (decision !== 'accepted' || !noteEdit)) {
+            return toast('已修正字段，请写明原因后采纳，或恢复原值再暂缓或拒绝', true);
+          }
+          if (noteEdit) content.note = [card.proposal.note, noteEdit].filter(Boolean).join('\n');
+          const patch = { object_id: objSel, content };
           const scrollTop = document.querySelector('#previewPane')?.scrollTop || 0;
-          await Y.api.resolveCandidate(cid, { revision: cand.revision, decision, request_id: crypto.randomUUID(), record_patch: patch });
+          await Y.api.resolveCandidate(cid, { revision: Number(card.dataset.rev), decision, reason: noteEdit, request_id: crypto.randomUUID(), record_patch: patch });
+          reviewDrafts.delete(cid + ':' + card.dataset.rev);
+          if (!card.isConnected) return;
           await renderDeliveryEntry();
           const pane = document.querySelector('#previewPane');
           if (pane) pane.scrollTop = scrollTop;
@@ -478,9 +622,17 @@
       }
       const batchCandBtn = e.target.closest('[data-v06-batch-cand]');
       if (batchCandBtn) {
-        const ids = [...document.querySelectorAll('.v06-cand-chk:checked')].map(el => el.value);
+        const cards = [...document.querySelectorAll('[data-cand-id]:not([hidden]) .v06-cand-chk:checked')].map(el => el.closest('[data-cand-id]'));
+        const ids = cards.map(el => el.dataset.candId);
+        const revisions = Object.fromEntries(cards.map(el => [el.dataset.candId, Number(el.dataset.rev)]));
+        if (cards.some(el => editedFields(el).length || el.querySelector('[data-cand-note]').value.trim() || el.querySelector('select').selectedOptions[0] !== (el.querySelector('option[selected]') || el.querySelector('option')))) {
+          return toast('已选项包含单独说明或对象更改，请逐条处理这些候选', true);
+        }
         if (!ids.length) return toast('请先勾选至少一条待确认候选', true);
-        const res = await Y.api.batchResolveCandidates(S.package.id, { candidate_ids: ids, decision: batchCandBtn.dataset.v06BatchCand });
+        const decision = batchCandBtn.dataset.v06BatchCand;
+        if (!confirm(`确认对选中的 ${ids.length} 条候选执行「${batchCandBtn.textContent}」？`)) return;
+        const res = await Y.api.batchResolveCandidates(S.package.id, { candidate_ids: ids, revisions, decision });
+        if (!batchCandBtn.isConnected) return;
         await renderDeliveryEntry();
         toast(`批量处置完成：成功 ${res.resolved_count} 条${res.error_count ? `，跳过 ${res.error_count} 条` : ''}`);
         return;
@@ -599,9 +751,7 @@
       WB.showHistoryIssues = e.target.checked;
       await renderDeliveryEntry().catch(() => {});
     }
-    if (e.target.id === 'v06SelectAllCands') {
-      document.querySelectorAll('.v06-cand-chk').forEach(chk => { chk.checked = e.target.checked; });
-    }
+
   });
 
   document.addEventListener('yanji:request-image-mode', async e => {
@@ -665,7 +815,10 @@
         const built = await Y.api.buildExport(pid, latestPreview.preview_id, latestPreview.snapshot_revision);
         d.close();
         triggerDownload(built.download_url);
-        toast('已生成交付快照，开始下载');
+        toast('已生成快照并请求下载。未保存时可在「待确认与交付」重新下载。');
+        if (S.package?.id === pid && WB.entry === 'delivery') {
+          await renderDeliveryEntry().catch(() => toast('快照已生成，请重开交付页查看', true));
+        }
       } catch (err) { toast(err.message, true); }
       finally { building = false; if (d.open) submitBtn.disabled = !latestPreview; }
     };

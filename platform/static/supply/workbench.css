@@ -13,6 +13,26 @@
   flex-wrap: wrap;
 }
 
+/* Review stays inside the resizable center pane. */
+.v063-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  align-items: center;
+  gap: 7px;
+  margin: 10px 0;
+}
+.v063-filters :is(input,select) { width:100%; min-width:0; padding:6px; font-size:12px; border:1px solid #cdd9e5; border-radius:6px; color:#233b53; background:white; }
+.v063-filters input { grid-column:1/-1; }
+.v063-filters small { grid-column:1/-1; }
+.v04-rec-card[data-cand-id][hidden] { display:none; }
+.v063-quote { margin:6px 0; padding:5px 9px; background:#eef4f7; border-left:2px solid #7192a4; color:#405568; overflow-wrap:anywhere; }
+.v063-values { display:flex; flex-wrap:wrap; gap:4px 14px; margin:5px 0; font-size:13px; }
+.v063-values span, .v063-decision, .v04-rec-card code { white-space:pre-wrap; overflow-wrap:anywhere; }
+.v063-decision { display:block; padding:3px 0; color:#476074; }
+.v04-rec-card details summary { cursor:pointer; color:#486577; font-size:12px; }
+.v063-param { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px; margin-bottom:8px; padding:6px; background:#f0f5f8; }
+.v063-param textarea { width:100%; min-width:0; resize:vertical; }
+#v063Scope { display:block; margin:6px 0; color:#096675; font-size:12px; }
 .v04-entry-btn {
   border: 1px solid transparent;
   background: transparent;

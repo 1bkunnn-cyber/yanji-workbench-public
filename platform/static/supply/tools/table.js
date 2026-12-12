@@ -14,6 +14,22 @@
       let tables = [];
       let sheets = structuredClone(ctx.detail?.table_data || []);
       let activeIdx = 0;
+      const mappings = new Map();
+      const fieldsByKind = {
+        property: {material:'材料',process:'工艺',color_name:'色彩名称',color_code:'色号/色值',finish_effect:'表面质感',param_name:'参数名称',param_value:'参数值',param_unit:'单位',condition:'适用条件'},
+        manufacturing_constraint: {constraint_category:'约束类别',param_value:'限制/公差',param_unit:'单位',condition:'触发条件',consequence:'违背后果',mitigation:'整改建议',bom_impact:'成本影响'},
+        engineering_verification: {stage:'阶段',verdict:'结论',defect_type:'缺陷分类',param_value:'实测值',param_unit:'单位',standard_value:'标准值',condition:'测试条件',action_plan:'整改措施'},
+        requirement: {condition:'适用条件'},
+      };
+      const mappingKey = sheet => JSON.stringify([activeIdx, sheet.header_row, sheet.headers]);
+      function mappingControls(sheet, form) {
+        const saved = mappings.get(mappingKey(sheet)) || {};
+        const kind = form.elements.record_kind.value;
+        const labels = {object_name:'部件/对象', ...fieldsByKind[kind], summary:'摘要/备注'};
+        form.querySelector('[data-map-columns]').innerHTML = Object.entries(labels).map(([key, label]) =>
+          `<label>${label}列<select name="${key}"><option value="">不映射</option>${sheet.headers.map((h, i) =>
+            `<option value="${i}" ${saved[key] === String(i) ? 'selected' : ''}>${esc(h)}</option>`).join('')}</select></label>`).join('');
+      }
       let tableReady = Promise.resolve();
 
       const destroyTabulators = () => {
@@ -38,23 +54,15 @@
             ${pre.length ? `<div class="preamble-box"><span>已跳过前导行：</span>${pre.map((r, ri) => `<button type="button" class="link-btn" data-v04-set-header="${ri}">设为表头(原第${(rawIndices[ri] ?? ri) + 1}行)</button> ${esc(r.filter(Boolean).join(' / '))}`).join('； ')}</div>` : ''}
             <div class="v04-row-header-bar"><span>校正表头行：</span><select id="v04HeaderRowSelect">${(sheet.raw_rows || []).slice(0, 20).map((r, idx) => `<option value="${idx}" ${idx === hRow ? 'selected' : ''}>原第 ${(rawIndices[idx] ?? idx) + 1} 行：${esc(r.filter(Boolean).slice(0, 4).join(' / ').slice(0, 40))}</option>`).join('')}</select><button type="button" class="button small" id="v04ApplyHeaderBtn">应用到此表</button></div>
             <details class="v06-batch-map">
-              <summary>批量列映射 → 一键生成待确认候选（共 ${sheet.rows.length} 行）</summary>
+              <summary>列映射 · 仅生成筛选结果（共 ${sheet.rows.length} 行）</summary>
               <form id="v06TableBatchForm" class="v06-batch-map-form">
                 <div class="v04-grid3">
                   <label>目标记录类型<select name="record_kind"><option value="property">材料与工艺参数</option><option value="manufacturing_constraint">制造约束 / DFM</option><option value="engineering_verification">初审 / 样机验证</option><option value="requirement">输入要求与约束</option></select></label>
-                  <label>部件/对象列<select name="object_name"><option value="">不映射</option>${sheet.headers.map((h, ci) => `<option value="${ci}">${esc(h)}</option>`).join('')}</select></label>
-                  <label>材料列<select name="material"><option value="">不映射</option>${sheet.headers.map((h, ci) => `<option value="${ci}">${esc(h)}</option>`).join('')}</select></label>
-                  <label>工艺列<select name="process"><option value="">不映射</option>${sheet.headers.map((h, ci) => `<option value="${ci}">${esc(h)}</option>`).join('')}</select></label>
-                  <label>色号/色值列<select name="color_code"><option value="">不映射</option>${sheet.headers.map((h, ci) => `<option value="${ci}">${esc(h)}</option>`).join('')}</select></label>
-                  <label>参数值/指标列<select name="param_value"><option value="">不映射</option>${sheet.headers.map((h, ci) => `<option value="${ci}">${esc(h)}</option>`).join('')}</select></label>
-                  <label>参数名称列<select name="param_name"><option value="">不映射</option>${sheet.headers.map((h, ci) => `<option value="${ci}">${esc(h)}</option>`).join('')}</select></label>
-                  <label>单位列<select name="param_unit"><option value="">不映射</option>${sheet.headers.map((h, ci) => `<option value="${ci}">${esc(h)}</option>`).join('')}</select></label>
-                  <label>适用条件列<select name="condition"><option value="">不映射</option>${sheet.headers.map((h, ci) => `<option value="${ci}">${esc(h)}</option>`).join('')}</select></label>
-                  <label>结论/状态列<select name="verdict"><option value="">不映射</option>${sheet.headers.map((h, ci) => `<option value="${ci}">${esc(h)}</option>`).join('')}</select></label>
-                  <label>摘要/备注列<select name="summary"><option value="">不映射</option>${sheet.headers.map((h, ci) => `<option value="${ci}">${esc(h)}</option>`).join('')}</select></label>
                 </div>
+                <div class="v04-grid3" data-map-columns></div>
+                <strong id="v063Scope" role="status">正在核对行范围…</strong>
                 <div id="v06MappingPreview" class="preamble-box" aria-live="polite">请选择来源列，核对映射和样例后再生成。</div>
-                <div class="v04-form-foot"><small class="muted">生成后进入「3. 待确认与交付」批量审核，不覆盖人工记录。</small><button type="submit" class="button small primary">批量生成候选</button></div>
+                <div class="v04-form-foot"><small class="muted">按对象名复用或新建对象。相同映射可重复提交，自动跳过重复项。</small><button type="submit" class="button small primary">批量生成候选</button></div>
               </form>
             </details>
             <div id="v04TabulatorHost"></div>
@@ -93,11 +101,16 @@
           },
         ];
 
+        const form = host.querySelector('#v06TableBatchForm');
+        form.elements.record_kind.value = mappings.get(mappingKey(sheet))?.record_kind || 'property';
+        mappingControls(sheet, form);
+        form.querySelector('button[type=submit]').disabled = true;
         const tHost = host.querySelector('#v04TabulatorHost');
         if (typeof window.Tabulator !== 'undefined' && tHost) {
           const tbl = new window.Tabulator(tHost, {
             data: rowData,
             index: '_rawIdx',
+            headerFilterLiveFilterDelay: 0,
             selectableRows: 1,
             columns: cols,
             layout: 'fitDataStretch',
@@ -105,10 +118,31 @@
             placeholder: '该工作表暂无数据行',
           });
           tables.push(tbl);
-          tableReady = new Promise(resolve => tbl.on('tableBuilt', resolve));
+          const refresh = () => {
+            if (!disposed && tables[0] === tbl) updatePreview(form, tbl.getData('active'));
+          };
+          tbl.on('dataFiltered', () => queueMicrotask(refresh));
+          tbl.on('dataSorted', () => queueMicrotask(refresh));
+          tableReady = new Promise(resolve => tbl.on('tableBuilt', () => { refresh(); resolve(); }));
+        } else {
+          form.querySelector('#v063Scope').textContent = '表格组件未加载，无法核对行范围';
         }
       }
 
+      function updatePreview(form, data) {
+        const sheet = sheets[activeIdx];
+        const fields = [...form.querySelectorAll('[data-map-columns] select')].filter(el => el.value !== '');
+        const valid = data.length > 0 && data.length <= 500;
+        form.querySelector('#v063Scope').textContent = `匹配 ${data.length} / ${sheet.rows.length} 行` +
+          (data.length > 500 ? ' · 请筛选至 500 行以内' : data.length ? ' · 原行 ' + data.slice(0, 5).map(r => r._origRow).join('、') + (data.length > 5 ? '…' : '') : ' · 请调整筛选');
+        const useful = fields.some(el => !['object_name','param_unit','condition'].includes(el.name));
+        form.querySelector('button[type=submit]').disabled = !valid || !useful;
+        form.querySelector('#v06MappingPreview').textContent = fields.map(el => {
+          const col = Number(el.value);
+          const value = data.map(r => r._rowArr[col]).find(v => v != null && v !== '');
+          return `${el.closest('label').firstChild.textContent} ← ${sheet.headers[col]}（样例：${value ?? '空'}）`;
+        }).join('；') || '请选择来源列，核对映射和样例后再生成。';
+      }
       renderSheet();
 
       const onClick = async e => {
@@ -136,14 +170,11 @@
       const onChange = e => {
         if (!e.target.closest('#v06TableBatchForm')) return;
         const form = host.querySelector('#v06TableBatchForm');
-        const preview = host.querySelector('#v06MappingPreview');
         const sheet = sheets[activeIdx];
-        const fields = [...form.querySelectorAll('select[name]:not([name="record_kind"])')].filter(el => el.value !== '');
-        preview.textContent = fields.length ? fields.map(el => {
-          const col = Number(el.value);
-          const value = sheet.rows.find(row => row[col] !== undefined && row[col] !== null && row[col] !== '')?.[col];
-          return `${el.closest('label').childNodes[0].textContent} ← ${sheet.headers[col]}（样例：${value ?? '空'}）`;
-        }).join('；') : '请选择来源列，核对映射和样例后再生成。';
+        const key = mappingKey(sheet);
+        mappings.set(key, {...mappings.get(key), ...Object.fromEntries(new FormData(form))});
+        if (e.target.name === 'record_kind') mappingControls(sheet, form);
+        if (tables[0]) updatePreview(form, tables[0].getData('active'));
       };
       const onSubmit = async e => {
         if (e.target.id !== 'v06TableBatchForm') return;
@@ -152,18 +183,18 @@
           const sheet = sheets[activeIdx];
           const sid = sheet?.sheet_id || `sheet-${activeIdx}`;
           const fd = new FormData(e.target);
-          const column_map = {};
-          for (const k of ['object_name', 'material', 'process', 'color_code', 'param_name', 'param_value', 'param_unit', 'condition', 'verdict', 'summary']) {
-            const v = fd.get(k);
-            if (v !== null && v !== '') column_map[k] = Number(v);
-          }
+          const table = tables[0];
+          const row_indices = table.getData('active').map(r => r._dataIdx - 1);
+          if (!row_indices.length) return toast('筛选范围为空', true);
+          const column_map = Object.fromEntries([...fd].filter(([key, v]) => key !== 'record_kind' && v !== '').map(([key,v]) => [key, Number(v)]));
           const res = await Y.api.tableBatchCandidates(ctx.asset.id, {
+            header_row: sheet.header_row || 0, row_indices,
             sheet_id: sid,
             record_kind: String(fd.get('record_kind') || 'property'),
             column_map,
             auto_create_objects: true,
           });
-          toast(`已批量生成 ${res.created_count} 条待确认候选（可在「3. 待确认与交付」批量审核）`);
+          toast(`已批量生成 ${res.created_count} 条待确认候选，跳过重复或空行 ${res.skipped_count || 0} 条`);
         } catch (err) { toast(err.message, true); }
       };
       host.addEventListener('click', onClick);

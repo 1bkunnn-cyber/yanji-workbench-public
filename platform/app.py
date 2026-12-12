@@ -170,7 +170,7 @@ def create_app(config: dict | None = None) -> Flask:
 
     @app.get("/api/health")
     def health():
-        return jsonify(service="haier-collection-workspace", version="0.6.2" if app.config.get("ENABLE_SUPPLY_V04") else "0.3.1")
+        return jsonify(service="haier-collection-workspace", version="0.6.3" if app.config.get("ENABLE_SUPPLY_V04") else "0.3.1")
 
     @app.get("/api/state")
     def state():
@@ -182,7 +182,7 @@ def create_app(config: dict | None = None) -> Flask:
             events=store.events(),
             templates=store.templates(),
             csrf_token=token,
-            version="0.6.2" if app.config.get("ENABLE_SUPPLY_V04") else "0.3.1",
+            version="0.6.3" if app.config.get("ENABLE_SUPPLY_V04") else "0.3.1",
             enable_supply_v04=bool(app.config.get("ENABLE_SUPPLY_V04")),
             v04_migrated=v04_ready,
             import_available=(WORKSPACE / CASE_RELATIVE).is_dir(),

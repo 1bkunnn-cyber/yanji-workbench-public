@@ -19,11 +19,15 @@ from local_server import LocalServer
 import app as webapp
 
 
+CANDIDATE = (Path(__file__).resolve().parent / "candidate.txt").is_file()
+USER_FOLDER = "YanjiCandidate063" if CANDIDATE else "YanjiWorkbench"
+
+
 def _config_file() -> Path | None:
     local = os.environ.get("LOCALAPPDATA")
     if not local:
         return None
-    return Path(local) / "YanjiWorkbench" / "config.json"
+    return Path(local) / USER_FOLDER / "config.json"
 
 
 def load_saved_data_dir() -> Path | None:
@@ -57,7 +61,7 @@ def data_directory() -> Path:
     local = os.environ.get("LOCALAPPDATA")
     if not local:
         raise RuntimeError("无法确定 Windows 用户数据目录。")
-    return Path(local) / "YanjiWorkbench" / "data"
+    return Path(local) / USER_FOLDER / "data"
 
 
 def resolve_icon_path() -> Path | None:
@@ -123,7 +127,7 @@ def main() -> None:
 
         data = data_directory()
         marker = identity(data)
-        port = int(os.environ.get("YANJI_DESKTOP_PORT", "8898"))
+        port = int(os.environ.get("YANJI_DESKTOP_PORT", "8895" if CANDIDATE else "8898"))
         if not 1 <= port <= 65535:
             raise ValueError("端口无效")
         url = f"http://127.0.0.1:{port}/"

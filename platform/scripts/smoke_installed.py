@@ -20,7 +20,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--version", default="0.6.2")
+    parser.add_argument("--version", default="0.6.3")
     parser.add_argument("--pdf", type=Path)
     parser.add_argument("--port", type=int, default=8899)
     args = parser.parse_args()
