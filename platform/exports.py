@@ -411,7 +411,7 @@ def _build_v04_export(store: Store, supply, pid: str, preview_id: str, snapshot_
 
             manifest = {
                 "schema_version": "0.4",
-                "platform_version": "0.6.2",
+                "platform_version": "0.6.3",
                 "export_id": export_id,
                 "delivery_contract": "yanji.delivery/1",
                 "hash_algorithm": "sha256",
@@ -447,7 +447,7 @@ def _build_v04_export(store: Store, supply, pid: str, preview_id: str, snapshot_
             archive.writestr("object_relations.jsonl", "\n".join(json.dumps(x, ensure_ascii=False) for x in out_obj_relations))
             archive.writestr("candidates.jsonl", "\n".join(json.dumps(x, ensure_ascii=False) for x in out_cands))
             archive.writestr("comments.jsonl", "\n".join(json.dumps(x, ensure_ascii=False) for x in out_comments))
-            archive.writestr("说明.txt", "V0.5 结构化供数快照（兼容 schema 0.4 并含扩展文件）。assets 中的 supply_progress 分别表示清点、可读性和专业核实；records 为当前记录，record_history 保存更正前快照及原因；relations 为资料间的业务对应，unreviewed 表示待确认。evidence 保存来源定位，candidates 是未经采纳的候选。manifest 列出范围和未随包的历史依据。快照不保证自动回灌；未确认内容不得视为量产事实或真实用户反馈。\n")
+            archive.writestr("说明.txt", "V0.5 结构化供数快照（兼容 schema 0.4 并含扩展文件）。assets 中的 supply_progress 分别表示清点、可读性和专业核实；records 为当前记录，record_history 保存更正前快照及原因；relations 为资料间的业务对应，unreviewed 表示待确认。evidence 保存来源定位，candidates 包含待确认、暂缓、已采纳与已拒绝的候选，decisions 为可用的处置历史。采纳后请按 accepted_record_id 对照 records，并单独检查 review_state。manifest 列出范围和未随包的历史依据。快照不保证自动回灌；未确认内容不得视为量产事实或真实用户反馈。\n")
             manifest["resources"] = []
             for member in archive.infolist():
                 digest = hashlib.sha256()

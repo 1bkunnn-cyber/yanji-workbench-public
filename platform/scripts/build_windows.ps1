@@ -3,7 +3,7 @@ param(
     [Parameter(Mandatory=$true)][string]$BuildPython,
     [Parameter(Mandatory=$true)][string]$InnoCompiler,
     [Parameter(Mandatory=$true)][string]$OutputRoot,
-    [string]$AppVersion = '0.6.2',
+    [string]$AppVersion = '0.6.3',
     [string]$SetupAppId = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -25,11 +25,16 @@ $arguments = @('-m','PyInstaller','--noconfirm','--onedir','--windowed','--name'
     '--recursive-copy-metadata','Flask','--recursive-copy-metadata','Pillow',
     '--recursive-copy-metadata','PyMuPDF','--recursive-copy-metadata','openpyxl',
     '--recursive-copy-metadata','zstandard','--recursive-copy-metadata','waitress', (Join-Path $platform 'desktop.py'))
+if ($SetupAppId) {
+    $marker = Join-Path $output 'candidate.txt'
+    $AppVersion | Set-Content -LiteralPath $marker -Encoding Ascii
+    $arguments += @('--add-data', "$marker;.")
+}
 & $BuildPython @arguments
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed: $LASTEXITCODE" }
 $source = Join-Path $dist 'Yanji'
 $compilerArgs = @("/DSourceDir=$source", "/DOutputDir=$output", "/DAppVersion=$AppVersion", "/DSetupIcon=$iconFile")
-if ($SetupAppId) { $compilerArgs += "/DSetupAppId=$SetupAppId" }
+if ($SetupAppId) { $compilerArgs += @("/DSetupAppId=$SetupAppId", "/DCandidateBuild=1") }
 & $InnoCompiler @compilerArgs (Join-Path $PSScriptRoot 'windows_setup.iss')
 if ($LASTEXITCODE -ne 0) { throw "Installer compilation failed: $LASTEXITCODE" }
 $setupExe = Join-Path $output "Yanji-Workbench-$AppVersion-Windows-x64-Setup.exe"

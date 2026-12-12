@@ -323,3 +323,32 @@ def test_research_multi_zip_compare_and_merge(v06_client):
         assert manifest["merged_object_count"] == 1
         assert manifest["merged_record_count"] == 2
         assert manifest["conflict_group_count"] == 1
+
+
+def test_filtered_mapping_and_decision_history(v06_client):
+    client, headers, pid, _ = v06_client
+    source = "部件,材料,值,单位,条件\n甲,ABS,1,mm,测试\n乙,PC/ABS,0,,A|B\n".encode()
+    upload = client.post(f"/api/packages/{pid}/files", headers=headers,
+                         data={"files": (io.BytesIO(source), "test.csv"), "paths": '["test.csv"]'})
+    aid = upload.get_json()["assets"][0]["id"]
+    url = f"/api/v04/assets/{aid}/table-batch-candidates"
+    request = {"row_indices": [1], "column_map": {"object_name": 0, "material": 1,
+               "param_value": 2, "param_unit": 3, "condition": 4}}
+    for indices in [[], [-1], [True], [0, 2]]:
+        assert client.post(url, headers=headers, json={**request, "row_indices": indices}).status_code == 400
+    assert client.post(url, headers=headers, json={**request, "header_row": 1}).status_code == 409
+    result = client.post(url, headers=headers, json=request).get_json()
+    candidate, = result["created"]
+    assert candidate["proposed_content"]["materials"] == ["PC/ABS"]
+    assert candidate["proposed_content"]["params"] == [
+        {"name": "参数", "value": "0", "unit": "", "condition": "A|B"}]
+    cid = candidate["id"]
+    package = f"/api/v04/packages/{pid}"
+    batch = package + "/candidates/batch-resolve"
+    decision = {"decision": "deferred", "reason": "待复核", "revisions": {cid: 1}, "candidate_ids": [cid]}
+    assert client.post(batch, headers=headers, json=decision).get_json()["resolved_count"] == 1
+    assert client.post(batch, headers=headers, json={**decision, "decision": "accepted"}).get_json()["error_count"] == 1
+    assert client.post(url, headers=headers, json=request).get_json()["skipped_count"] == 1
+    assert client.get(package + "/records").get_json()["records"] == []
+    saved, = client.get(package + "/candidates").get_json()["candidates"]
+    assert saved["state"] == "deferred" and saved["decisions"][0]["reason"] == "待复核"

@@ -11,7 +11,8 @@ const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
   const manifestPath=process.env.UAT_MANIFEST;
   const manifest=JSON.parse(await fs.readFile(manifestPath,'utf8'));
   assert.equal(manifest.purpose,'user-acceptance');
-  const output=path.join(path.dirname(manifestPath),'CRC-investigation');await fs.mkdir(output,{recursive:true});
+  const buttonsOnly=process.env.BUTTONS_ONLY==='1';
+  const output=path.join(path.dirname(manifestPath),buttonsOnly?'button-downloads':'CRC-investigation');await fs.mkdir(output,{recursive:true});
   const base=process.env.UAT_BASE_URL||'http://127.0.0.1:8892', pid=manifest.real_package_id;
   assert(new URL(base).hostname==='127.0.0.1'&&['8892','8895'].includes(new URL(base).port));
   const token=(await(await fetch(base+'/api/state')).json()).csrf_token;
@@ -24,12 +25,12 @@ const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
   const built=await api(`/api/v04/packages/${pid}/export`,{preview_id:preview.preview_id,snapshot_revision:preview.snapshot_revision});
   const exportPath=path.join(path.dirname(manifestPath),'data/exports',`v04-${pid.slice(0,8)}-${built.export_id.slice(0,10)}.zip`);
   const source=await fs.readFile(exportPath);
-  const report={export_id:built.export_id,originals,source_sha256:sha(source),source_size:source.length,downloads:[]};
+  const report={export_id:built.export_id,originals,buttonsOnly,source_sha256:sha(source),source_size:source.length,downloads:[]};
   const browser=await chromium.launch({headless:true,executablePath:process.env.EDGE_PATH,args:['--log-net-log='+path.join(output,'netlog.json'),...(process.env.TRACE_DOWNLOAD==='1'?['--net-log-capture-mode=Everything']:[])]});
   try{
     const repetitions=Number(process.env.DOWNLOAD_REPETITIONS||3);assert(repetitions>=1&&repetitions<=12);
     for(let i=0;i<repetitions;i++){
-      const intercepted=i%4>=2, button=i%2===1;
+      const intercepted=buttonsOnly ? i%2===1 : i%4>=2, button=buttonsOnly || i%2===1;
       const page=await browser.newPage({acceptDownloads:true});
       page.on('requestfailed',r=>console.log('REQUEST FAILED',r.url(),r.failure()?.errorText));
       if(intercepted)await page.route('**/*',r=>r.continue());

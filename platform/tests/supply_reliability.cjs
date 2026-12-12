@@ -96,6 +96,26 @@ test('canvas keyboard cancels polygons and preserves undo redo identity', async 
   } finally { await page.close(); }
 });
 
+test('one interrupted document response recovers without losing native selection', async () => {
+  const page = await setup('PDF重读');
+  try {
+    const uploaded = page.waitForResponse(r => r.url().endsWith('/files') && r.request().method() === 'POST');
+    await page.locator('#fileInput').setInputFiles({ name: 'retry.pdf', mimeType: 'application/pdf', buffer: pdf() });
+    assert.equal((await uploaded).status(), 201);
+    await page.waitForFunction(() => !S.uploading && S.assets.some(a => a.filename === 'retry.pdf' && !['等待处理','处理中'].includes(a.processing_status)));
+    const requests = [];
+    await page.route('**/api/assets/*/document-pdf*', route => {
+      requests.push(route.request().url());
+      return requests.length === 1 ? route.abort('failed') : route.continue();
+    });
+    await open(page, 'retry.pdf');
+    await page.locator('#v04DocStream .textLayer span').first().waitFor();
+    assert.equal(requests.length, 2);
+    assert.equal(requests[1], requests[0] + '?retry=1');
+    assert.equal(await page.locator('[data-pdf-fallback]').count(), 0);
+  } finally { await page.close(); }
+});
+
 test('undo clears the record locator and cannot save a phantom region', async () => {
   const page = await setup('撤销');
   try {
