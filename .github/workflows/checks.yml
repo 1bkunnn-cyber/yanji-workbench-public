@@ -29,18 +29,18 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
-      - name: Install G2 dependencies
+      - name: Install G2 and G3 dependencies
         run: python -m pip install -r platform/requirements-g2.txt
-      - name: Verify G2 API, packages, isolation and recovery
+      - name: Verify G2 and G3 workflows, packages, isolation and recovery
         run: |
-          $files = (Get-ChildItem platform/tests/test_g2*.py).FullName
+          $files = (Get-ChildItem platform/tests/test_g[23]*.py).FullName
           python -m pytest --noconftest -q -p no:cacheprovider @files
       - name: Build G2 UI
         working-directory: platform/static/g2
         run: |
           npm ci --no-audit --no-fund
           npm run build
-      - name: Exercise both offline workspaces
+      - name: Exercise two and three offline workspaces
         working-directory: platform/static/g2
         run: python ui_test.py
 

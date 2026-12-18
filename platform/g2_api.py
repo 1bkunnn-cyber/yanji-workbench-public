@@ -7,7 +7,7 @@ import sqlite3
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
@@ -98,6 +98,15 @@ def create_app(root: Path, token: str, initial_file=None):
     def media(pid: str, aid: str):
         path, label = service.asset(pid, aid)
         return attachment(path, label)
+
+    @app.get(BASE + "/projects/{pid}/renditions/{aid}")
+    @app.get(BASE + "/projects/{pid}/inbox/{receipt_id}/renditions/{aid}")
+    def rendition(pid: str, aid: str, receipt_id: str | None = None):
+        from g3_media import render
+        source = received_asset(pid, receipt_id, aid) if receipt_id else service.asset(pid, aid)
+        pdf = render(service, *source)
+        require(source == (received_asset(pid, receipt_id, aid) if receipt_id else service.asset(pid, aid)), "STALE")
+        return Response(pdf, media_type="application/pdf", headers={"Cache-Control": "no-store"})
 
     @app.get(BASE + "/projects/{pid}/inbox/{receipt_id}/assets/{aid}")
     def received_media(pid: str, receipt_id: str, aid: str):

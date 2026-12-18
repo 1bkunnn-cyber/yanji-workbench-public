@@ -4,6 +4,7 @@ from contextlib import closing
 import json
 
 import g2_domain as domain
+import g3_media
 from g2_admin import utc
 from g2_domain import ID, find, require, uid
 from g2_exchange import digest, canonical
@@ -130,6 +131,8 @@ class Service(Workspace):
         if op == "assets":
             require(not studio or not (doc["history"] or doc["received"]), "SCOPE")
             path, name = upload
+            if name.lower().endswith(".glb"):
+                g3_media.glb_nodes(path)
             self.save_blob(path, payload["file"]["sha256"])
             return domain.add_file(doc, name, payload["file"]["sha256"], b.get("source", "other"))
         if op == "receipts":
@@ -137,6 +140,7 @@ class Service(Workspace):
             return self.accept(doc, b)
         if op == "candidates":
             require(studio, "SCOPE")
+            g3_media.validate(self, doc, [b])
             return domain.candidate(doc, b)
         require(not studio, "SCOPE")
         if op == "drafts":
@@ -146,6 +150,7 @@ class Service(Workspace):
             doc.update(draft=b["content"], draft_revision=current+1)
             return dict(draft_revision=current+1)
         if op == "records":
+            g3_media.validate(self, doc, b.get("locations", []))
             return domain.save_record(doc, b, self.user)
         if op == "decisions":
             return domain.decide(doc, b, self.user.actor)
@@ -166,6 +171,7 @@ class Service(Workspace):
 
     def plan(self, doc, rows):
         require(isinstance(rows, list) and rows)
+        g3_media.validate(self, doc, rows)
         seen, groups, keys = set(), [], []
         for row in rows:
             domain.validate_row(doc, row)

@@ -22,7 +22,7 @@ HEADER_LIMIT = 16 * 1024
 PACKAGE_LIMIT = 2 * 1024**3
 BLOCK = 128 * 1024
 _CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-        "img-src 'self' blob: data:; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self'; "
+        "img-src 'self' blob: data:; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' blob:; "
         "object-src 'none'; base-uri 'none'; frame-src 'none'; frame-ancestors 'none'; "
         "form-action 'self'")
 

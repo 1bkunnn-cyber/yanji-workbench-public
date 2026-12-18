@@ -94,6 +94,10 @@ def location(doc, entry):
     fields = {"image": {"rect"}, "page": {"page", "rect"}, "file": set(),
               "sheet": {"sheet", "range"}, "text": {"start", "end", "rendition"},
               "model": {"node", "camera"}}
+    if kind == "page" and "rendition" in pos:
+        require(re.fullmatch(r"pdf-sha256:[a-f0-9]{64}", pos["rendition"]))
+        fields[kind].add("rendition")
+        pos = dict(pos, rect=pos.get("rect"))
     require(kind in fields and (set(pos) - {"type"} == fields[kind] or
                                 (kind == "page" and set(pos) == {"type", "page"})))
     if kind == "page":

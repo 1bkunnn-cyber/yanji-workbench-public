@@ -1,8 +1,8 @@
 const token=new URLSearchParams(location.hash.slice(1)).get('token') || ''
 history.replaceState(null,'',location.pathname)
-export type Locator = {type:'image'|'page'|'sheet'|'text'|'file'|'model';rect?:number[];page?:number;range?:string;sheet?:string;start?:number;end?:number;rendition?:string}
+export type Locator = {type:'image'|'page'|'sheet'|'text'|'file'|'model';rect?:number[];page?:number;range?:string;sheet?:string;start?:number;end?:number;rendition?:string;node?:string;camera?:number[]}
 export type LocationRef={asset_id:string;locator:Locator}
-export type Asset={asset_id:string;label:string;version:string;form:string;included:boolean}
+export type Asset={asset_id:string;sha256:string;label:string;version:string;form:string;included:boolean}
 export type Field={asset_id:string;locator:Locator;field:string;raw:string;value?:string;unit?:string;condition?:string;action:string;task_id?:string;candidate_id?:string}
 export type Candidate=Omit<Field,'action'> & {candidate_id:string;suggestion:string;position_id?:string}
 export type RecordRow={record_id:string;text:string;revision:number;task_id?:string;actor_id:string}
@@ -20,12 +20,12 @@ export type Payload={
   evidence:(LocationRef & {evidence_id:string;checked:boolean})[]
 }
 export type Draft={text:string;object_label:string;task_ids:string[];locations:LocationRef[];question:string;department:string;kind:string;asset_id:string;record_id?:string;requested?:boolean;speaker_alias?:string;reference_ids:string[];points?:{kind:string;text:string;location:number|null;supports:number|null}[]}
-export type Snapshot=Payload & {snapshot_revision:number;draft?:Draft;received:boolean;history:{package_id:string;contract:string;at:string;status:string}[];inbox:{receipt_id:string;status:string;accepted_count?:number;data:Payload}[]}
-export type ProjectList={role:string;alias:string;peer:string;mode:string;pending:boolean;projects:{project_id:string;label:string;snapshot_revision:number}[]}
-export type Preview={preview_id:string;contract:string;sender:string;recipient:string;counts:Record<string,number>;duplicate:boolean;data:Payload}
+export type Snapshot=Payload & {comparison:{sender:string;operator:string;receipt:string;task:string;speaker:string;text:string;status:string;revision:number;followup:string}[];snapshot_revision:number;draft?:Draft;received:boolean;history:{package_id:string;recipient?:string;recipient_alias?:string;contract:string;at:string;status:string}[];inbox:{receipt_id:string;sender?:string;sender_alias?:string;status:string;accepted_count?:number;data:Payload}[]}
+export type ProjectList={role:string;alias:string;peer:string;peers:{actor_id:string;alias:string}[];mode:string;pending:boolean;projects:{project_id:string;label:string;snapshot_revision:number}[]}
+export type Preview={preview_id:string;contract:string;sender:string;recipient:string;recipient_id:string;counts:Record<string,number>;duplicate:boolean;data:Payload}
 export const key=()=>crypto.randomUUID()
 export const prefix=(id:string)=>'/projects/'+encodeURIComponent(id)+'/'
-export const describe=(l:Locator)=>l.type==='sheet'?l.sheet+' · '+l.range:l.type==='text'?'文字 '+l.start+'–'+l.end:l.type==='file'?'整份资料':(l.page?'第 '+l.page+' 页':'图片')+(l.rect?' · 区域 '+l.rect.map(v=>Math.round(100*v)+'%').join(' '):'')
+export const describe=(l:Locator)=>l.type==='model'?'三维节点 '+l.node:l.type==='sheet'?l.sheet+' · '+l.range:l.type==='text'?'文字 '+l.start+'–'+l.end:l.type==='file'?'整份资料':(l.page?'第 '+l.page+' 页':'图片')+(l.rect?' · 区域 '+l.rect.map(v=>Math.round(100*v)+'%').join(' '):'')
 export function labelOf(data:Payload,ref:LocationRef){
   return (data.assets.find(a=>a.asset_id===ref.asset_id)?.label||'未附资料')+' · '+describe(ref.locator)
 }

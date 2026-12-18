@@ -4,7 +4,7 @@ from copy import deepcopy
 from g2_domain import DELIVERY, RECEIPT, TASK, TASK_TABLES, find, ids, require, uid, utc
 
 
-def project(doc, b, identity):
+def project(doc, b, identity, primary=None):
     task = b["contract"] == TASK
     require(b["contract"] == (TASK if identity.role == "studio" else DELIVERY), "SCOPE")
     selections = {t: set(ids(b[t + "_ids"])) for t in ("record", "annotation", "asset", "task")}
@@ -18,7 +18,8 @@ def project(doc, b, identity):
                   for t in doc["tasks"] if t["task_id"] in tasks]
     if task:
         require(not rec and not ann)
-        require(not doc["history"], "CONFLICT", "该批任务已签发，请使用原包或新建任务")
+        require(not any(h["contract"] == TASK and h.get("recipient", primary or identity.recipient)
+                        == identity.recipient for h in doc["history"]), "CONFLICT", "该工程师已有本轮分派")
         d["candidates"] = [c for c in doc["candidates"] if c["task_id"] in tasks and
                            find(doc["positions"], "position_id", c["position_id"])["asset_id"] in assets]
         positions = {c["position_id"] for c in d["candidates"]}

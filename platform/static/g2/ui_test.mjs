@@ -1,6 +1,21 @@
 import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
-const browser=await chromium.launch({channel:'msedge',headless:true})
+const browser=await chromium.launch({channel:'msedge',headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']})
+function triangle(){
+ const raw=Buffer.from(new Float32Array([-1,-1,0,1,-1,0,0,1,0]).buffer)
+ const json=Buffer.from(JSON.stringify({
+   asset:{version:'2.0'},scene:0,scenes:[{nodes:[0]}],nodes:[{name:'Panel',mesh:0}],
+   meshes:[{primitives:[{attributes:{POSITION:0}}]}],buffers:[{byteLength:raw.length}],
+   bufferViews:[{buffer:0,byteLength:raw.length}],
+   accessors:[{bufferView:0,componentType:5126,count:3,type:'VEC3',min:[-1,-1,0],max:[1,1,0]}]
+ }))
+ const size=Math.ceil(json.length/4)*4
+ const data=Buffer.alloc(28+size+raw.length,32)
+ ;[0x46546c67,2,data.length,size,0x4e4f534a].forEach((v,i)=>data.writeUInt32LE(v,i*4))
+ json.copy(data,20);data.writeUInt32LE(raw.length,20+size);data.writeUInt32LE(0x004e4942,24+size)
+ raw.copy(data,28+size)
+ return data
+}
 const pages=[],errors=[]
 const btn=(p,name)=>p.getByRole('button',{name,exact:true})
 const click=(p,name)=>name==='首页'?p.locator('.brand').click():btn(p,name).first().click()
@@ -45,6 +60,11 @@ try {
  const box=await canvas.boundingBox()
  await e.mouse.move(box.x+40,box.y+40);await e.mouse.down()
  await e.mouse.move(box.x+155,box.y+105,{steps:6});await e.mouse.up()
+ await btn(e,'重新框选').waitFor()
+ const before=await e.locator('.selection small').innerText()
+ await e.mouse.move(box.x+100,box.y+75);await e.mouse.down()
+ await e.mouse.move(box.x+130,box.y+80,{steps:5});await e.mouse.up()
+ await e.waitForFunction(text=>document.querySelector('.selection small')?.innerText!==text,before)
  await click(e,'引用此处')
  await e.getByText('为什么采用隔板？').first().click()
  const input=e.getByPlaceholder('这里做了什么？为什么这样处理？')
@@ -68,6 +88,8 @@ try {
  await click(s,'暂存成果')
  await click(s,'查看明细')
  await s.locator('dialog').getByText('隔板用于分区',{exact:true}).waitFor()
+ await s.locator('dialog').getByRole('button',{name:/^依据 1/}).first().click()
+ await s.locator('dialog .media-host canvas').first().waitFor()
  await s.locator('dialog').getByText(/^接纳第/).click()
  await click(s,'查看明细')
  await click(s,'生成回执')
@@ -119,8 +141,37 @@ try {
    el.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}))
  })
  await e.getByText('文字 2–4',{exact:true}).first().waitFor()
+ await send(e,{name:'panel.glb',mimeType:'model/gltf-binary',buffer:triangle()})
+ const node=e.getByLabel('模型节点')
+ await node.waitFor({timeout:15000})
+ await e.locator('.model-area canvas').click()
+ await btn(e,'采用当前视角').waitFor()
+ assert.equal(await node.inputValue(),'node-0')
+ await click(e,'引用此处')
+ await input.fill('三维隔板节点')
+ await input.press('Control+Enter')
+ await e.getByText(/标注已保存/).waitFor()
+ await e.locator('.asset').filter({hasText:'note.txt'}).click()
+ await e.locator('.viewer pre').waitFor()
+ await click(e,'回看')
+ await e.getByRole('button',{name:/panel\.glb · /}).first().click()
+ await btn(e,'采用当前视角').waitFor()
+ assert.equal(await node.inputValue(),'node-0')
+ if(process.env.G3_OFFICE_SAMPLE){
+   await send(e,process.env.G3_OFFICE_SAMPLE)
+   await btn(e,'选本页').waitFor({timeout:60000})
+   await e.locator('.media-host canvas').first().waitFor()
+   await click(e,'选本页')
+   await click(e,'引用此处')
+   await input.fill('核对文档中隔板的位置')
+   await input.press('Control+Enter')
+   await e.getByText(/标注已保存/).waitFor()
+   await click(e,'回看')
+   await e.getByRole('button',{name:/sample\.docx · 第 1 页/}).first().waitFor()
+   console.log('PASS LibreOffice to local PDF.js and page evidence')
+ }
  assert.deepEqual(errors,[])
- console.log('PASS dual-browser handoff, evidence, draft, decisions, delivery, receipt, CSV candidate correction and batch selection')
+ console.log('PASS dual-browser handoff, Konva transform, evidence, draft, decisions, delivery, receipt, CSV candidate correction and batch selection, text, GLB node recall')
 } catch(err){
  for(const p of pages)console.log((await p.locator('body').innerText()).slice(-440))
  throw err

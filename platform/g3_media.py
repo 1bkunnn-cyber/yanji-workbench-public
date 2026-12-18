@@ -1,0 +1,90 @@
+"""Validate precise citations against the original file or its local rendition."""
+import hashlib
+import json
+import re
+import struct
+from pathlib import Path
+
+from g2_domain import Problem, require, find
+
+
+def glb_nodes(path):
+    def safe(obj):
+        require("uri" not in obj and "extensions" not in obj, "UNSUPPORTED")
+        return obj
+
+    try:
+        size = path.stat().st_size
+        require(size <= 64 << 20, "LIMIT")
+        with path.open("rb") as stream:
+            magic, version, total, n, tag = struct.unpack("<4sIII4s", stream.read(20))
+            require((magic, version, total, tag) == (b"glTF", 2, size, b"JSON"))
+            require(0 < n <= size - 28 and n % 4 == 0)
+            meta = json.loads(stream.read(n).decode("utf8"), object_hook=safe)
+            length, tag = struct.unpack("<I4s", stream.read(8))
+            require(tag == b"BIN\x00" and length + n + 28 == size and length % 4 == 0)
+        require(meta["asset"]["version"] == "2.0" and not meta.get("extensionsUsed")
+                and not meta.get("extensionsRequired"))
+        require(len(meta["buffers"]) == 1 and 0 < meta["buffers"][0]["byteLength"] <= length)
+        require(isinstance(meta["nodes"], list) and len(meta["nodes"]) <= 10000)
+        for a in meta.get("accessors", []):
+            require(type(a["count"]) is int and 0 < a["count"] <= 2000000)
+        for image in meta.get("images", []):
+            require(type(image["bufferView"]) is int and image["mimeType"] in ("image/png", "image/jpeg"))
+        # The Three.js picker also exposes assembly parents with a visible mesh descendant.
+        nodes = meta["nodes"]
+        scene = meta.get("scene", 0)
+        require(type(scene) is int and 0 <= scene < len(meta["scenes"]))
+        stack = [(idx, None) for idx in meta["scenes"][scene]["nodes"]]
+        parents, visible = {}, set()
+        while stack:
+            idx, parent = stack.pop()
+            require(type(idx) is int and 0 <= idx < len(nodes) and idx not in parents)
+            parents[idx] = parent
+            node = nodes[idx]
+            stack.extend((child, idx) for child in node.get("children", []))
+            if "mesh" in node:
+                mesh = node["mesh"]
+                require(type(mesh) is int and 0 <= mesh < len(meta["meshes"]))
+                require(meta["meshes"][mesh]["primitives"])
+                while idx is not None and idx not in visible:
+                    visible.add(idx)
+                    idx = parents[idx]
+        require(visible, "INVALID", "模型没有可定位的几何节点")
+        return visible
+    except (KeyError, AttributeError, ValueError, TypeError, IndexError, struct.error, RecursionError) as exc:
+        raise Problem("INVALID", "模型结构无法核对") from exc
+
+
+def render(service, source, label):
+    from g3_office import preview
+    with preview(source, label, service.temp) as path:
+        data = path.read_bytes()
+    service.auth()
+    with service.lock:
+        service.renditions[(source.name, Path(label).suffix.lower())] = "pdf-sha256:" + hashlib.sha256(data).hexdigest()
+    return data
+
+
+def validate(service, doc, entries):
+    checked = {}
+    for entry in entries:
+        loc = entry["locator"]
+        if loc["type"] not in ("model", "page"):
+            continue
+        aid = entry["asset_id"]
+        asset = find(doc["assets"], "asset_id", aid)
+        suffix = Path(asset["label"]).suffix.lower()
+        if loc["type"] == "model":
+            require(suffix == ".glb" and re.fullmatch(r"node-(0|[1-9][0-9]{0,3})", loc["node"]))
+            if aid not in checked:
+                checked[aid] = glb_nodes(service.asset(doc["project_id"], aid)[0])
+            idx = int(loc["node"][5:])
+            require(idx in checked[aid], "INVALID", "模型节点无对应网格")
+        elif suffix in (".docx", ".pptx"):
+            key = (asset["sha256"], suffix)
+            if key not in service.renditions:
+                render(service, *service.asset(doc["project_id"], aid))
+            require(service.renditions[key] == loc.get("rendition"), "STALE", "派生页版本变化，请重新定位")
+        else:
+            require("rendition" not in loc)

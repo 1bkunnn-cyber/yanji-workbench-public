@@ -181,6 +181,9 @@ def _locator(loc):
     kind = loc["type"]
     fields = {"page": "page rect", "image": "rect", "text": "start end rendition",
               "sheet": "sheet range", "model": "node camera", "file": ""}
+    if kind == "page" and "rendition" in loc:
+        _require(re.fullmatch(r"pdf-sha256:[a-f0-9]{64}", loc["rendition"]))
+        fields[kind] += " rendition"
     _require(loc.keys() == {"type", *fields[kind].split()}, "locator")
     if kind == "page":
         _require(type(loc["page"]) is int and loc["page"] > 0)

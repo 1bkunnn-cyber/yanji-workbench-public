@@ -1,5 +1,9 @@
 # 开源组件与来源
 
+## v0.7.0 G3 开发分支
+
+[Three.js](https://github.com/mrdoob/three.js) 0.187.0（MIT）及同版 GLTFLoader、OrbitControls 由前端按需加载，版本固定在 npm 锁文件。沿用 Konva 10.11.0 的 Transformer 和 Tabulator 6.7.1 的表格组件。[LibreOffice](https://www.libreoffice.org/) 为可选外部程序，用户在本机独立部署，当前仓库不含其程序、字体或安装包。本轮使用 26.2.7.3 验证合成 DOCX 和 PPTX。若改为随包分发，须另行核对所选发行物的许可与通知文件。
+
 ## v0.7.0 G2 开发分支
 
 前端直接依赖见 [package.json](static/g2/package.json) 及同目录锁文件。Vue、Element Plus、Konva、Tabulator 用于工作台、框选与表格交互（MIT），PDF.js 及本地 worker 用于文档渲染（Apache-2.0）。Playwright Core 用于测试。Python 版本见 [独立依赖清单](requirements-g2.txt)，包括 FastAPI、Uvicorn、pywebview、python-multipart、cryptography、rfc8785、defusedxml、openpyxl 与 Windows 适配库。系统 Edge/WebView2 由运行环境提供。分发前需按实际构建产物归集许可证、NOTICE 与传递依赖清单。G2 未随 v0.6.3 分发。

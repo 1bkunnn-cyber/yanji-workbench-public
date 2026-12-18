@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import {ref,computed,onMounted,onBeforeUnmount,watch,reactive} from 'vue'
-import {api,key,prefix,labelOf,type Snapshot,type Draft,type ProjectList,type LocationRef,type Locator,type Field,type Candidate,type Preview} from './api'
+import {api,key,prefix,labelOf,describe,type Snapshot,type Draft,type ProjectList,type LocationRef,type Locator,type Field,type Candidate,type Preview} from './api'
 import Modal from './Modal.vue'
+import Contributions from './Contributions.vue'
 import Summary from './Summary.vue'
 import Media from './Media.vue'
 import Extra from './Extra.vue'
@@ -28,7 +29,7 @@ function detach(i:number){
 const d=ref(blank()),asset=computed(()=>doc.value?.assets.find(a=>a.asset_id===d.value.asset_id))
 const marks=computed(()=>doc.value?.evidence.filter(e=>e.asset_id===asset.value?.asset_id).map(e=>e.locator)||[])
 const entries=computed(()=>[...(doc.value?.records||[]).map(r=>({id:r.record_id,title:r.text})),...(doc.value?.annotations||[]).map(r=>({id:r.annotation_id,title:r.field+' · '+(r.value||r.raw)}))].reverse())
-function open(name=''){inspect.value=undefined;modal.value=name;error.value='';msg.value=''}
+function open(name=''){inspect.value=undefined;inspectTarget.value=undefined;modal.value=name;error.value='';msg.value=''}
 async function run(fn:()=>Promise<void>){
  if(busy.value)return
  busy.value=true;error.value='';msg.value=''
@@ -135,8 +136,17 @@ async function execute(){
  if(++group.value===plan.value!.groups.length){open();chosen.value=[];clearSelection();msg.value='已保存 '+rows.value.length+' 项标注 · 未核实';tab.value='回看'}
 }
 const ids=ref<string[]>([]),preview=ref<Preview>(),out=ref<{path:string;sha256:string}>(),receipt=ref('')
+const recipient=ref('')
+const available=computed(()=>env.peers.filter(p=>!doc.value?.history.some(h=>h.contract==='yanji.task/2'&&(h.recipient||env.peers[0]?.actor_id)===p.actor_id)))
+const inspectTarget=ref<Locator>()
 const inspect=ref<import('./api').Asset>()
 const inbox=computed(()=>doc.value?.inbox.find(i=>i.receipt_id===receipt.value))
+const sourceFiles=computed(()=>inbox.value?.data.assets.map(a=>{
+ const own=doc.value?.assets.find(local=>local.asset_id===a.asset_id&&local.sha256===a.sha256&&local.included)
+ return {asset:a.included?a:own,receipt:a.included?receipt.value:undefined,
+   marks:inbox.value!.data.evidence.filter(e=>e.asset_id===a.asset_id).map(e=>e.locator)}
+})||[])
+const currentFile=computed(()=>sourceFiles.value.find(f=>f.asset===inspect.value))
 const options=computed(()=>{
  const data=doc.value!
  return [...data.tasks.map(t=>({id:t.task_id,label:'事项 · '+t.question})),...data.assets.map(a=>({id:a.asset_id,label:'资料 · '+a.label})),
@@ -145,7 +155,7 @@ const options=computed(()=>{
 async function exportPreview(reply=false){
  const data=doc.value!,selected=(id:string)=>ids.value.includes(id)
  const contract=studio?'yanji.task/2':'yanji.delivery/3'
- preview.value=await command('exports/preview',reply?{contract:'yanji.receipt/1',receipt_id:receipt.value}:{contract,asset_ids:data.assets.map(a=>a.asset_id).filter(selected),task_ids:data.tasks.map(a=>a.task_id).filter(selected),
+ preview.value=await command('exports/preview',reply?{contract:'yanji.receipt/1',receipt_id:receipt.value}:{contract,recipient_id:studio?recipient.value:undefined,asset_ids:data.assets.map(a=>a.asset_id).filter(selected),task_ids:data.tasks.map(a=>a.task_id).filter(selected),
  record_ids:data.records.map(a=>a.record_id).filter(selected),annotation_ids:data.annotations.map(a=>a.annotation_id).filter(selected)})
  open('接收方预览')
 }
@@ -159,7 +169,7 @@ async function accept(){await command('receipts',{receipt_id:receipt.value});ope
  <span>{{studio?'课题组':'企业'}} · {{env.alias}}</span>
  <b class="title">{{doc?.project.name}}</b><small>{{busy?'正在处理…':status}}</small>
  <button v-if="status==='未保存'" @click="run(flush)">重试</button>
- <el-button v-if="doc" type="primary" :disabled="busy" @click="ids=[];open('选择范围')">{{studio?'发布任务包':'准备交付'}}</el-button>
+ <el-button v-if="doc" type="primary" :disabled="busy" @click="ids=[];recipient=env.peers.length===1?env.peers[0].actor_id:'';open('选择范围')">{{studio?'发布任务包':'准备交付'}}</el-button>
 </header>
 <p v-if="stale" class="error">已提交，刷新失败。请勿重做。<button @click="run(refresh)">重新读取</button></p>
 <div v-if="!modal&&(error||msg)" role="status" class="notice" :class="{error}">{{error||msg}} <button aria-label="关闭提示" @click="error=msg=''">×</button></div>
@@ -173,11 +183,11 @@ async function accept(){await command('receipts',{receipt_id:receipt.value});ope
      <button class="asset" :aria-pressed="a.asset_id===d.asset_id" v-for="a in doc.assets" :key="a.asset_id" @click="browse(a.asset_id)">{{a.label}} <small>v{{a.version}}</small></button>
      <button class="add" @click="upload?.click()">＋ 添加资料</button>
      <h3>交接记录</h3><p v-if="!doc.history.length">暂无记录</p>
-     <p v-for="h in doc.history" :key="h.package_id"><small>{{h.at}} · {{h.status}}</small></p>
+     <p v-for="h in doc.history" :key="h.package_id"><small>{{h.at}} · {{h.recipient_alias||env.peer}} · {{h.contract==='yanji.task/2'?'任务包':h.contract==='yanji.receipt/1'?'回执':'成果包'}} · {{h.status==='accepted'?'已接纳':'已生成'}}</small></p>
    </aside>
    <section class="center">
-     <Media v-if="asset" ref="media" :key="asset.asset_id" :asset="asset" :marks="marks" :target="target" :project="pid" @select="select" @range="range=$event"/>
-     <div v-else class="empty"><strong>＋</strong><h2>添加需要说明的资料</h2><p>支持图像、PDF 和表格。也可以直接记录经验。</p><el-button @click="upload?.click()">选择本机文件</el-button></div>
+     <Media v-if="asset" ref="media" :key="asset.asset_id" :asset="asset" :marks="marks" :target="target" :project="pid" @clear-selection="selection=undefined" @select="select" @range="range=$event"/>
+     <div v-else class="empty"><strong>＋</strong><h2>添加需要说明的资料</h2><p>支持图片、PDF、表格、文本和 GLB 模型。安装 LibreOffice 后可预览 DOCX 和 PPTX。</p><el-button @click="upload?.click()">选择本机文件</el-button></div>
      <div v-if="selection" class="selection"><small>{{labelOf(doc,selection)}}</small>
        <button v-if="!studio" @click="attach">引用此处</button>
        <button v-if="!studio||doc.batches[0].mode==='review'" @click="pane='right';tab=studio?'管理':'参数'">{{studio?'准备候选':'标注参数'}}</button>
@@ -202,8 +212,9 @@ async function accept(){await command('receipts',{receipt_id:receipt.value});ope
      </section>
      <section v-if="studio">
        <h2>任务准备</h2><p v-for="q in doc.tasks" :key="q.task_id">{{q.question}}</p>
+       <Contributions :doc="doc" @inspect="receipt=$event;open('核收成果')"/>
        <h3>收到的成果</h3><p v-if="!doc.inbox.length">从首页接收成果包</p>
-       <article v-for="item in doc.inbox" :key="item.receipt_id"><b>{{item.status==='accepted'?'已接纳':'待核收'}} · {{item.data.project.name}}</b><button @click="receipt=item.receipt_id;open('核收成果')">查看明细</button></article>
+       <article v-for="item in doc.inbox" :key="item.receipt_id"><b>{{item.status==='accepted'?'已接纳':'待核收'}} · {{item.sender_alias||env.peer}} · {{item.sender?.slice(0,8)}}</b><button @click="receipt=item.receipt_id;open('核收成果')">查看明细</button></article>
      </section>
      <section v-if="tab==='参数'||studio&&doc.batches[0].mode==='review'">
        <h3>{{studio?'预填候选':'参数标注'}}</h3>
@@ -243,16 +254,24 @@ async function accept(){await command('receipts',{receipt_id:receipt.value});ope
  <template v-if="modal==='预览标注'&&plan"><p>共 {{rows.length}} 项 · 第 {{group+1}} / {{plan.groups.length}} 批，保存不会核实。</p>
  <el-button type="primary" :disabled="busy" @click="run(execute)">保存本批 {{plan.groups[group]}} 项</el-button>
  <article v-for="(r,i) in rows" :key="i">{{actions[r.action]}} · {{labelOf(doc,r)}}　{{r.field}}　{{r.raw}} → {{r.value}} {{r.unit}} {{r.condition}}</article></template>
- <template v-if="modal==='选择范围'"><p>请勾选要发送的事项、贡献及附件。关联资料若未选原件，仅保留获准引用。</p>
+ <template v-if="modal==='选择范围'">
+ <label v-if="studio&&env.peers.length>1">接收工程师<select aria-label="接收工程师" v-model="recipient" @change="ids=[]"><option disabled value="">{{available.length?'请选择接收人':'本轮已全部分派'}}</option><option v-for="p in available" :key="p.actor_id" :value="p.actor_id">{{p.alias}} · {{p.actor_id.slice(0,8)}}</option></select></label>
+ <p>请勾选要发送的事项、贡献及附件。关联资料若未选原件，仅保留获准引用。</p>
  <button @click="ids=options.map(o=>o.id)">选择全部 {{options.length}} 项</button><button @click="ids=[]">清空</button>
  <label v-for="o in options" :key="o.id" class="check"><input type="checkbox" v-model="ids" :value="o.id">{{o.label}}</label>
- <el-button type="primary" :disabled="busy" @click="run(()=>exportPreview())">预览范围</el-button></template>
- <template v-if="modal==='接收方预览'&&preview"><p>接收方 · {{preview.recipient}}　{{preview.contract}}</p><Summary :data="preview.data"/>
+ <el-button type="primary" :disabled="busy||(studio&&!available.some(p=>p.actor_id===recipient))" @click="run(()=>exportPreview())">预览范围</el-button></template>
+ <template v-if="modal==='接收方预览'&&preview"><p>接收方 · {{preview.recipient}} · {{preview.recipient_id.slice(0,8)}}　{{preview.contract}}</p><Summary :data="preview.data"/>
  <el-button type="primary" :disabled="busy" @click="run(send)">确认生成</el-button></template>
  <template v-if="modal==='文件已生成'&&out"><p>请按授权渠道交接，尚未确认送达。</p><input :value="out.path" readonly @focus="($event.target as HTMLInputElement).select()"><p>SHA-256　{{out.sha256}}</p></template>
  <template v-if="modal==='核收成果'&&inbox"><Summary :data="inbox.data"/>
- <template v-for="a in inbox.data.assets" :key="a.asset_id"><button v-if="a.included" @click="inspect=a">查看 {{a.label}}</button></template>
- <div class="inspection" v-if="inspect"><Media :key="inspect.asset_id" :project="pid" :receipt="receipt" :asset="inspect" :marks="[]"/></div>
+ <template v-for="(file,i) in sourceFiles" :key="i">
+ <section v-if="file.asset">
+   <button @click="inspect=file.asset;inspectTarget=undefined">查看 {{file.asset.label}}</button>
+   <small v-if="!file.receipt">本地同版原件</small>
+   <button v-for="(loc,j) in file.marks" :key="j" @click="inspect=file.asset;inspectTarget={...loc}">依据 {{j+1}} · {{describe(loc)}}</button>
+ </section>
+ </template>
+ <div class="inspection" v-if="inspect&&currentFile"><Media :key="inspect.asset_id" :project="pid" :receipt="currentFile.receipt" :asset="inspect" :target="inspectTarget" :marks="currentFile.marks"/></div>
  <p>已接纳 {{inbox.accepted_count||0}} / {{inbox.data.items?.length}}</p>
  <el-button v-if="inbox.status!=='accepted'" type="primary" :disabled="busy" @click="run(accept)">接纳第 {{(inbox.accepted_count||0)+1}} 至 {{Math.min((inbox.accepted_count||0)+500,inbox.data.items?.length||0)}} 项</el-button>
  <el-button v-else type="primary" :disabled="busy" @click="run(()=>exportPreview(true))">生成回执</el-button>
