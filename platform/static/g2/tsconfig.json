@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "module":"ESNext","target":"ES2022","lib":["ES2023","DOM","DOM.Iterable"],
+    "moduleResolution":"Bundler","types":["vite/client","node"],"strict":true,"skipLibCheck":true,
+    "noEmit":true,"isolatedModules":true
+  },
+  "include":["*.vue","*.ts"]
+}

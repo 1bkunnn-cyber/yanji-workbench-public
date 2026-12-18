@@ -16,7 +16,6 @@ New-Item -ItemType Directory -Path $output -Force | Out-Null
 $arguments = @('-m','PyInstaller','--noconfirm','--onedir','--windowed','--name','Yanji',
     '--icon',$iconFile,
     '--distpath',$dist,'--workpath',$work,'--specpath',$output,
-    '--add-data',"$(Join-Path $platform 'static');static",
     '--add-data',"$(Join-Path $platform 'config');config",
     '--add-data',"$(Join-Path $platform 'scripts\ocr_image.ps1');scripts",
     '--add-data',"$(Join-Path $platform 'THIRD_PARTY.md');.",
@@ -25,6 +24,11 @@ $arguments = @('-m','PyInstaller','--noconfirm','--onedir','--windowed','--name'
     '--recursive-copy-metadata','Flask','--recursive-copy-metadata','Pillow',
     '--recursive-copy-metadata','PyMuPDF','--recursive-copy-metadata','openpyxl',
     '--recursive-copy-metadata','zstandard','--recursive-copy-metadata','waitress', (Join-Path $platform 'desktop.py'))
+foreach ($entry in Get-ChildItem -LiteralPath (Join-Path $platform 'static')) {
+    if ($entry.Name -eq 'g2') { continue }
+    $destination = if ($entry.PSIsContainer) { "static/$($entry.Name)" } else { "static" }
+    $arguments += @('--add-data', "$($entry.FullName);$destination")
+}
 if ($SetupAppId) {
     $marker = Join-Path $output 'candidate.txt'
     $AppVersion | Set-Content -LiteralPath $marker -Encoding Ascii

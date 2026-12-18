@@ -1,5 +1,11 @@
 # 开源组件与来源
 
+## v0.7.0 G2 开发分支
+
+前端直接依赖见 [package.json](static/g2/package.json) 及同目录锁文件。Vue、Element Plus、Konva、Tabulator 用于工作台、框选与表格交互（MIT），PDF.js 及本地 worker 用于文档渲染（Apache-2.0）。Playwright Core 用于测试。Python 版本见 [独立依赖清单](requirements-g2.txt)，包括 FastAPI、Uvicorn、pywebview、python-multipart、cryptography、rfc8785、defusedxml、openpyxl 与 Windows 适配库。系统 Edge/WebView2 由运行环境提供。分发前需按实际构建产物归集许可证、NOTICE 与传递依赖清单。G2 未随 v0.6.3 分发。
+
+## 原版本记录
+
 2026-12-11升级保持以下产品组件固定版本，不增加运行依赖。`static/supply/document_adapter.js`为本项目适配代码；位置/引文/上下文组合参考Hypothesis锚点设计，没有复制其客户端代码。LabelU Image 1.5.2（包声明Apache-2.0）、Docling 2.64.0（代码MIT）、MinerU 2.5.4（包声明AGPL-3.0）的试验环境、模型及第三方分发文件位于独立验证目录，不随产品打包。它们的代码许可不代替模型工件许可核对；实际采用决策和局限见《研集升级技术设计与验收矩阵-20261211》。
 
 Windows 安装版由 PyInstaller 6.16.0 和 Inno Setup 7.1.1 构建；它们是构建工具，不随安装包作为独立开发工具提供。安装包保留此说明、前端组件许可文件及打包的 Python 依赖元数据和许可文件。PyMuPDF 为 AGPL-3.0 / 商业双许可，使用和分发时应遵守适用许可。
