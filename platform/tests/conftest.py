@@ -16,7 +16,7 @@ from app import create_app
 # The legacy build pins a different openpyxl. G2 has a separate mandatory
 # Windows job with --noconftest and its own dependency lock.
 if importlib.util.find_spec("rfc8785") is None:
-    collect_ignore_glob = ["test_g2*.py", "test_g3*.py"]
+    collect_ignore_glob = ["test_g2*.py", "test_g3*.py", "test_g4*.py"]
 
 
 @pytest.fixture

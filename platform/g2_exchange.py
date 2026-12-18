@@ -578,6 +578,12 @@ def _read(blob, trusted_keys, attachment_dir, discard, created):
             return m, d, out
 
 
+def verify_only(blob, trusted_keys):
+    """Check all members without materializing attachments on disk or in memory."""
+    with _boundary():
+        return _read(blob, trusted_keys, None, True, [])[0]
+
+
 def read_package(blob, trusted_keys, attachment_dir=None):
     """Read bytes or a path. Pass a caller-owned private staging directory for large files."""
     created = []

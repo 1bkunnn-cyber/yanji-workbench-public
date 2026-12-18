@@ -1,6 +1,6 @@
 """Publish only committed packages and make a verified pre-write daily copy."""
 from contextlib import closing
-from datetime import date
+from datetime import date, datetime
 import json
 import os
 from pathlib import Path
@@ -46,7 +46,7 @@ def reconcile(service):
 
 def daily(service):
     """The desktop holds the single-instance lock, command() holds the writer lock."""
-    from g2_backup import _locked_backup, _local, _identity, _read_seal, _separate, _transfer, _file, MANIFEST
+    from g2_backup import _locked_backup, _local, _identity, _read_seal, _separate, _sealed_transfer, _file, MANIFEST
     today = date.today().isoformat()
     if getattr(service, "backed_up", None) == today:
         return
@@ -61,12 +61,14 @@ def daily(service):
         if dest.exists():
             seal = _read_seal(dest)
             require(seal["policy"] == _identity(user) and seal["at"] <= utc(), "CONFLICT")
+            require(datetime.fromisoformat(seal["at"]).astimezone().date().isoformat() == today, "CONFLICT")
             require({p.name for p in dest.iterdir()} == {MANIFEST, *map(str, range(len(seal["files"])))})
             for index, expected in enumerate(seal["files"].values()):
-                actual = _transfer(_file(dest, str(index)), None, decrypt=True)
+                actual = _sealed_transfer(seal, index, _file(dest, str(index)), None, decrypt=True)
                 require(actual == expected, "CONFLICT")
         else:
             _locked_backup(root, dest, user)
+        require(date.today().isoformat() == today, "CONFLICT")
         service.backed_up = today
     except Exception as error:
         raise Problem("STORAGE", "每日写前备份未完成。请检查可用空间和备份目录后重试。") from error

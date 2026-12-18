@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import closing, contextmanager, nullcontext
+from contextvars import ContextVar
 import hashlib
 import json
 import os
@@ -16,12 +17,15 @@ import re
 import sqlite3
 import tempfile
 from datetime import timedelta
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from g2_admin import load_identity, now, protect, utc
 from g2_desktop import Instance
 from g2_store import encode, file_hash
 
-VERSION = "yanji.g2.backup/1"
+LEGACY = "yanji.g2.backup/1"
+VERSION = "yanji.g2.backup/2"
+_envelope = ContextVar("backup_envelope", default=None)
 DB = "g2.sqlite"
 BLOCK = 1 << 20
 MANIFEST = "inventory.dpapi"
@@ -73,7 +77,7 @@ def _read_seal(root):
         seal = json.loads(protect(path.read_bytes(), True))
     except Exception as exc:
         raise BackupError("当前用户无法校验备份清单") from exc
-    _check(seal["format"] == VERSION, "不支持的备份版本")
+    _check(seal["format"] in (LEGACY, VERSION), "不支持的备份版本")
     return seal
 
 
@@ -82,13 +86,18 @@ def _identity(user):
 
 
 @contextmanager
-def _stopped(root):
+def _stopped(root, *, identity_only=False):
     for name in ("identity.dpapi", "trust.dpapi", "public.json"):
         _file(root, name)
     identity = load_identity(root)
     _check(json.loads((root / "public.json").read_text(encoding="utf8")) == identity.me)
     with Instance(root, identity.actor) as instance:
         _check(instance.primary, "工作区运行中，请先退出")
+        if identity_only:
+            _check({p.name for p in root.iterdir()} == {
+                "public.json", "identity.dpapi", "trust.dpapi",
+                ".g2-lock", ".g2-owner", instance.inbox.name},
+                "灾备切换仅允许独立保管的身份目录")
         identity.check(root)
         yield identity
 
@@ -195,13 +204,30 @@ def _snapshot(root, user):
         yield copy, refs, revisions, counts, stamp
 
 
+def _sealed_transfer(seal, index, source, dest, *, decrypt):
+    # One random key per archive, stored only inside its DPAPI inventory.
+    # Prefix and block index form a unique 96-bit nonce for each encryption.
+    if seal["format"] == LEGACY:
+        _check(decrypt)
+        return _transfer(source, dest, decrypt=True)
+    token = _envelope.set((AESGCM(bytes.fromhex(seal["key"])), index.to_bytes(4, "big")))
+    try:
+        return _transfer(source, dest, decrypt=decrypt)
+    finally:
+        _envelope.reset(token)
+
+
 def _transfer(source, dest, *, decrypt):
-    # DPAPI protects individual chunks. The protected inventory authenticates
-    # their ordering, file identity and completeness through the plaintext hash.
+    envelope = _envelope.get()
+    number = 0
     h = hashlib.sha256()
     _check(dest is not None or decrypt)
     with source.open("rb") as src, (dest.open("xb") if dest is not None else nullcontext()) as out:
         while True:
+            if envelope:
+                cipher, prefix = envelope
+                nonce = prefix + number.to_bytes(8, "big")
+                number += 1
             if decrypt:
                 size = src.read(4)
                 if not size:
@@ -211,7 +237,7 @@ def _transfer(source, dest, *, decrypt):
                 block = src.read(length)
                 _check(len(block) == length)
                 try:
-                    raw = protect(block, True)
+                    raw = cipher.decrypt(nonce, block, None) if envelope else protect(block, True)
                 except Exception as exc:
                     raise BackupError("副本损坏或用户不符") from exc
                 if out is not None:
@@ -220,7 +246,8 @@ def _transfer(source, dest, *, decrypt):
                 raw = src.read(BLOCK)
                 if not raw:
                     break
-                block = protect(raw)
+                _check(envelope is not None)
+                block = cipher.encrypt(nonce, raw, None)
                 out.write(len(block).to_bytes(4, "big"))
                 out.write(block)
             h.update(raw)
@@ -240,14 +267,15 @@ def backup(root, destination):
 def _locked_backup(root, dest, user):
     with _snapshot(root, user) as (copy, refs, revs, counts, stamp):
         seal = dict(format=VERSION, at=utc(), policy=_identity(user), revisions=revs, counts=counts,
+                    key=AESGCM.generate_key(bit_length=256).hex(),
                     stamp=stamp, files={DB: file_hash(copy), **refs})
         with _new_folder(dest) as tmp:
             for i, (name, sha) in enumerate(seal["files"].items()):
                 src = copy if name == DB else _file(root, name)
                 chunk = tmp / str(i)
-                _check(_transfer(src, chunk, decrypt=False) == sha)
+                _check(_sealed_transfer(seal, i, src, chunk, decrypt=False) == sha)
                 # Verify actual stored bytes without publishing decrypted content.
-                _check(_transfer(chunk, None, decrypt=True) == sha)
+                _check(_sealed_transfer(seal, i, chunk, None, decrypt=True) == sha)
             _write(tmp/MANIFEST, protect(encode(seal).encode()))
             _check(_read_seal(tmp) == seal)
             user.check(root)
@@ -278,8 +306,9 @@ def restore(root, backup_dir, destination):
                 (tmp/folder).mkdir()
             for i, (name, sha) in enumerate(seal["files"].items()):
                 _check(name == DB or re.fullmatch(r"objects/[0-9a-f]{64}|exports/[a-zA-Z0-9_-]{1,64}\.yanji", name))
-                _check(_transfer(_file(src, str(i)), tmp/name, decrypt=True) == sha)
+                _check(_sealed_transfer(seal, i, _file(src, str(i)), tmp/name, decrypt=True) == sha)
             _verify(tmp, seal, user)
+            seal.pop("key", None)
             _write(tmp/MANIFEST, protect(encode(seal).encode()))
             user.check(root)
         result = dict(at=seal["at"], locked=True, reconciliation_required=True,
@@ -296,11 +325,11 @@ def restore(root, backup_dir, destination):
         return result
 
 
-def activate(root, restored):
+def activate(root, restored, *, confirm_loss=False):
     """Explicit hand-off only. A stale database is never promoted over newer work."""
     root, dest = map(_local, (root, restored))
     _separate(root, dest)
-    with _stopped(root) as user, Instance(dest, user.actor) as other:
+    with _stopped(root, identity_only=confirm_loss) as user, Instance(dest, user.actor) as other:
         _check(other.primary, "恢复库正在使用")
         _check(_file(dest, "revoked").read_bytes() == b"pending-review")
         seal = _read_seal(dest)
@@ -314,8 +343,9 @@ def activate(root, restored):
             _check({folder+"/"+p.name for p in directory.iterdir()} ==
                    {name for name in seal["files"] if name.startswith(folder+"/")})
         _verify(dest, seal, user)
-        with _snapshot(root, user) as (_, _, _, _, stamp):
-            _check(stamp == seal["stamp"], "现场已有变更，须对账后另做新备份")
+        with (nullcontext() if confirm_loss else _snapshot(root, user)) as current:
+            if not confirm_loss:
+                _check(current[-1] == seal["stamp"], "现场已有变更，须对账后另做新备份")
             user.check(root)
             for name in ("public.json", "identity.dpapi", "trust.dpapi"):
                 _write(dest/name, _file(root, name).read_bytes())
@@ -339,7 +369,7 @@ def activate(root, restored):
                 if (root/"revoked").read_bytes() == b"retired":
                     (root/"revoked").unlink()
                 raise
-    return dict(activated=True, at=seal["at"])
+    return dict(activated=True, at=seal["at"], volume_loss=confirm_loss)
 
 
 def main():
@@ -351,10 +381,16 @@ def main():
         if name == "restore":
             command.add_argument("backup_dir", type=Path)
         command.add_argument("destination", type=Path)
+        if name == "activate":
+            command.add_argument("--confirm-loss", action="store_true",
+                                 help="仅限原数据卷已丢失、身份独立保管且已人工核对撤权与恢复点")
     args = vars(parser.parse_args())
     action = args.pop("action")
     try:
-        result = {"backup": backup, "restore": restore, "activate": activate}[action](*args.values())
+        if action == "activate":
+            result = activate(args["root"], args["destination"], confirm_loss=args["confirm_loss"])
+        else:
+            result = {"backup": backup, "restore": restore}[action](*args.values())
     except BackupError as error:
         parser.exit(1, str(error)+"\n")
     except Exception:

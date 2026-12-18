@@ -145,7 +145,7 @@ async def cancel_upload(folder):
 
 def version():
     h = hashlib.sha256()
-    for source in sorted([*ROOT.glob("g[23]_*.py"), *(UI / "dist").rglob("*")]):
+    for source in sorted([*ROOT.glob("g[234]_*.py"), *(UI / "dist").rglob("*")]):
         if source.is_file():
             h.update(source.read_bytes())
     return h.hexdigest()

@@ -5,7 +5,7 @@ import re
 import struct
 from pathlib import Path
 
-from g2_domain import Problem, require, find
+from g2_domain import Problem, require
 
 
 def glb_nodes(path):
@@ -72,15 +72,33 @@ def render(service, source, label):
     return data
 
 
+_MEDIA = {
+    "page": (".pdf", ".docx", ".pptx"),
+    "model": (".glb", ".obj", ".stl"),
+    "image": (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"),
+    "text": (".txt", ".md"),
+    "sheet": (".csv", ".xlsx"),
+}
+
+
 def validate(service, doc, entries):
     checked = {}
+    assets = {a["asset_id"]: a for a in doc["assets"]}
     for entry in entries:
         loc = entry["locator"]
-        if loc["type"] not in ("model", "page"):
+        kind = loc["type"]
+        if kind == "file":
             continue
         aid = entry["asset_id"]
-        asset = find(doc["assets"], "asset_id", aid)
+        require(isinstance(aid, str) and aid in assets, "INVALID", "资料不存在")
+        asset = assets[aid]
         suffix = Path(asset["label"]).suffix.lower()
+        # PDF.js checks page bounds in the viewer. A file-level citation is
+        # always available when a precise preview format is unsupported.
+        require(isinstance(kind, str) and suffix in _MEDIA.get(kind, ()),
+                "INVALID", "位置与资料格式不符，请重新定位或选择整件")
+        if kind not in ("model", "page"):
+            continue
         derived = suffix in (".docx", ".pptx", ".obj", ".stl")
         if derived:
             key = (asset["sha256"], suffix)
@@ -93,7 +111,7 @@ def validate(service, doc, entries):
         else:
             require("rendition" not in loc)
         if loc["type"] == "model":
-            require(suffix in (".glb", ".obj", ".stl") and re.fullmatch(r"node-(0|[1-9][0-9]{0,3})", loc["node"]))
+            require(re.fullmatch(r"node-(0|[1-9][0-9]{0,3})", loc["node"]))
             if aid not in checked:
                 checked[aid] = glb_nodes(service.asset(doc["project_id"], aid)[0])
             idx = int(loc["node"][5:])
