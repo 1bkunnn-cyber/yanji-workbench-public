@@ -57,8 +57,8 @@ def test_projection_and_frozen_candidate(context):
     row = dict(pos, task_id=tid, field="length", raw="12", suggestion="12", unit="mm")
     cid = domain.candidate(doc, row)["candidate_id"]
     stored = deepcopy(doc)
-    sent = dict(contract=domain.TASK, snapshot_revision=1, selection=dict(task_ids=[tid],
-                asset_ids=[pos["asset_id"]]), grant=dict(recipient=user.actor, expires_at="2098-01-01T00:00:00Z"),
+    sent = dict(contract=domain.TASK, project_id=doc["project_id"], snapshot_revision=1, selection=dict(task_ids=[tid],
+                asset_ids=[pos["asset_id"]]), grant=dict(mode="original", recipient=user.actor, expires_at="2098-01-01T00:00:00Z"),
                 assignment=dict(batch_id=doc["batches"][0]["batch_id"], assignment_id="a", generation=1, round=1))
     doc["invitation"] = dict(sent["assignment"], package_id="pkg", snapshot_revision=1, sha256="1"*64)
     doc["invite_end"] = sent["grant"]["expires_at"]

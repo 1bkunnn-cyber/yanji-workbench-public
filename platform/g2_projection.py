@@ -11,6 +11,7 @@ def project(doc, b, identity, primary=None):
     for t, selection in selections.items():
         require(selection <= {r[t + "_id"] for r in doc[t + "s"]})
     assets, tasks = selections["asset"], selections["task"]
+    require(not assets.intersection(doc.get("local_copies", ())), "SCOPE", "核收补件仅本机留存")
     rec, ann = selections["record"], selections["annotation"]
     batch = doc["batches"][0]
     d = {k: deepcopy(doc[k]) for k in ("project_id", "snapshot_revision", "project", "batches")}
@@ -18,8 +19,9 @@ def project(doc, b, identity, primary=None):
                   for t in doc["tasks"] if t["task_id"] in tasks]
     if task:
         require(not rec and not ann)
-        require(not any(h["contract"] == TASK and h.get("recipient", primary or identity.recipient)
-                        == identity.recipient for h in doc["history"]), "CONFLICT", "该工程师已有本轮分派")
+        from g3_increment import complementary
+        if complementary(doc, identity.recipient, primary or identity.recipient, tasks):
+            d["project_id"] = uid()
         d["candidates"] = [c for c in doc["candidates"] if c["task_id"] in tasks and
                            find(doc["positions"], "position_id", c["position_id"])["asset_id"] in assets]
         positions = {c["position_id"] for c in d["candidates"]}
@@ -92,6 +94,7 @@ def envelope(identity, contract, assignment):
 def receipt(doc, entry, identity):
     require(entry["status"] == "accepted")
     m = envelope(identity, RECEIPT, entry["assignment"])
+    m["grant"]["mode"] = entry.get("mode", "original")
     require(entry["expires_at"] > utc(), "SCOPE")
     m["grant"]["expires_at"] = min(m["grant"]["expires_at"], entry["expires_at"])
     batch = entry["data"]["batches"][0]
@@ -104,5 +107,5 @@ def receipt(doc, entry, identity):
                     receipt_id=last["receipt_id"], outcome=entry.get("outcomes", {}).get(item["item_id"], "new"),
                     acceptance="accepted", reason_code=None)
                for item in entry["data"]["items"]]
-    return m, dict(project_id=doc["project_id"], snapshot_revision=doc["snapshot_revision"],
+    return m, dict(project_id=entry["data"]["project_id"], snapshot_revision=doc["snapshot_revision"],
                    events=[first, last], results=results, notices=[])

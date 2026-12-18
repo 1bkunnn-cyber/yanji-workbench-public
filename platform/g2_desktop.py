@@ -297,6 +297,9 @@ def run(root, package=None):
             return
         token = secrets.token_urlsafe(32)
         app = create_app(root, token, package)
+        from g3_recovery import reconcile
+        reconcile(app.state.service)
+        app.state.service.desktop_backup = True
         webview.settings["ALLOW_DOWNLOADS"] = False
         webview.settings["ALLOW_FILE_URLS"] = False
         webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False

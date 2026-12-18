@@ -57,12 +57,18 @@ def glb_nodes(path):
 
 
 def render(service, source, label):
-    from g3_office import preview
+    is_model = Path(label).suffix.lower() in (".obj", ".stl")
+    if is_model:
+        from g3_model import preview
+    else:
+        from g3_office import preview
     with preview(source, label, service.temp) as path:
+        nodes = glb_nodes(path) if is_model else None
         data = path.read_bytes()
     service.auth()
     with service.lock:
-        service.renditions[(source.name, Path(label).suffix.lower())] = "pdf-sha256:" + hashlib.sha256(data).hexdigest()
+        digest = ("glb-sha256:" if is_model else "pdf-sha256:") + hashlib.sha256(data).hexdigest()
+        service.renditions[(source.name, Path(label).suffix.lower())] = (digest, nodes)
     return data
 
 
@@ -75,16 +81,20 @@ def validate(service, doc, entries):
         aid = entry["asset_id"]
         asset = find(doc["assets"], "asset_id", aid)
         suffix = Path(asset["label"]).suffix.lower()
+        derived = suffix in (".docx", ".pptx", ".obj", ".stl")
+        if derived:
+            key = (asset["sha256"], suffix)
+            if key not in service.renditions:
+                render(service, *service.asset(doc["project_id"], aid))
+            digest, nodes = service.renditions[key]
+            require(digest == loc.get("rendition"), "STALE", "派生版本变化，请重新定位")
+            require((nodes is not None) == (loc["type"] == "model"))
+            checked[aid] = nodes
+        else:
+            require("rendition" not in loc)
         if loc["type"] == "model":
-            require(suffix == ".glb" and re.fullmatch(r"node-(0|[1-9][0-9]{0,3})", loc["node"]))
+            require(suffix in (".glb", ".obj", ".stl") and re.fullmatch(r"node-(0|[1-9][0-9]{0,3})", loc["node"]))
             if aid not in checked:
                 checked[aid] = glb_nodes(service.asset(doc["project_id"], aid)[0])
             idx = int(loc["node"][5:])
             require(idx in checked[aid], "INVALID", "模型节点无对应网格")
-        elif suffix in (".docx", ".pptx"):
-            key = (asset["sha256"], suffix)
-            if key not in service.renditions:
-                render(service, *service.asset(doc["project_id"], aid))
-            require(service.renditions[key] == loc.get("rendition"), "STALE", "派生页版本变化，请重新定位")
-        else:
-            require("rendition" not in loc)

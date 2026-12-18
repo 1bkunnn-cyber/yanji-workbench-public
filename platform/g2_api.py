@@ -57,6 +57,7 @@ def create_app(root: Path, token: str, initial_file=None):
             code = exc.detail if isinstance(exc.detail, str) and exc.detail in STATUS else "INVALID"
         elif isinstance(exc, PermissionError):
             code = "SCOPE"
+            exc = Problem("SCOPE", "请核对对端指纹、系统时间和撤销记录，更新授权后重新打开。")
         elif isinstance(exc, sqlite3.Error):
             code = "BUSY" if getattr(exc, "sqlite_errorcode", 0) in (5, 6) else "STORAGE"
         elif isinstance(exc, OSError):
@@ -99,14 +100,23 @@ def create_app(root: Path, token: str, initial_file=None):
         path, label = service.asset(pid, aid)
         return attachment(path, label)
 
+    @app.post(BASE + "/projects/{pid}/ocr/{aid}")
+    async def ocr(pid: str, aid: str, request: Request):
+        from g3_ocr import recognize
+        source = await run_in_threadpool(service.asset, pid, aid)
+        result = await run_in_threadpool(recognize, await body(request))
+        require(source == await run_in_threadpool(service.asset, pid, aid), "STALE")
+        return result
+
     @app.get(BASE + "/projects/{pid}/renditions/{aid}")
     @app.get(BASE + "/projects/{pid}/inbox/{receipt_id}/renditions/{aid}")
     def rendition(pid: str, aid: str, receipt_id: str | None = None):
         from g3_media import render
         source = received_asset(pid, receipt_id, aid) if receipt_id else service.asset(pid, aid)
-        pdf = render(service, *source)
+        content = render(service, *source)
         require(source == (received_asset(pid, receipt_id, aid) if receipt_id else service.asset(pid, aid)), "STALE")
-        return Response(pdf, media_type="application/pdf", headers={"Cache-Control": "no-store"})
+        mime = "model/gltf-binary" if Path(source[1]).suffix.lower() in (".obj", ".stl") else "application/pdf"
+        return Response(content, media_type=mime, headers={"Cache-Control": "no-store"})
 
     @app.get(BASE + "/projects/{pid}/inbox/{receipt_id}/assets/{aid}")
     def received_media(pid: str, receipt_id: str, aid: str):
@@ -177,7 +187,7 @@ def create_app(root: Path, token: str, initial_file=None):
     @app.post(BASE + "/projects/{pid}/{op:path}")
     async def command(pid: str, op: str, request: Request):
         require(op in ("drafts", "records", "decisions", "source-checks", "rename", "annotations", "annotations/preview",
-                       "candidates", "exports/preview", "exports", "receipts"), "MISSING")
+                       "candidates", "exports/preview", "exports", "receipts", "coverage", "classify"), "MISSING")
         data = await body(request)
         result = await run_in_threadpool(service.command, pid, op, data)
         created = op in ("exports", "receipts", "decisions", "source-checks", "candidates", "annotations") or (

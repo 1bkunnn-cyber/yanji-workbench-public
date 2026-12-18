@@ -6,8 +6,9 @@ import hashlib
 import json
 import os
 import tempfile
+import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -63,7 +64,10 @@ def read_card(path):
     return card
 
 
-def _grant(root, card_path, fingerprint, days, allow_real):
+def _grant(root, card_path, fingerprint, days, allow_real, mode):
+    from g3_scope import LEVELS
+    if mode not in LEVELS:
+        raise ValueError("未知交付级别")
     peer = read_card(card_path)
     me = read_card(root / "public.json")
     if (peer["role"] == me["role"] or peer["actor_id"] == me["actor_id"]
@@ -72,18 +76,19 @@ def _grant(root, card_path, fingerprint, days, allow_real):
         raise ValueError("请核对双方身份和授权期限")
     if hashlib.sha256(bytes.fromhex(peer["public"])).hexdigest() != fingerprint:
         raise ValueError("对端指纹不符")
-    return dict(me=me, peer=peer, start=utc(), end=utc(now() + timedelta(days=days)),
-                allow_real=allow_real, grant_id=str(uuid.uuid4()))
+    deadline = utc(now() + timedelta(days=days))
+    return dict(me=me, peer=peer, start=utc(), end=deadline, review_until=deadline, review_revision=1,
+                mode=mode, allow_real=allow_real, grant_id=str(uuid.uuid4()))
 
 
-def authorize(root, card_path, fingerprint, days=30, allow_real=False):
-    policy = _grant(root, card_path, fingerprint, days, allow_real)
+def authorize(root, card_path, fingerprint, days=30, allow_real=False, mode="original"):
+    policy = _grant(root, card_path, fingerprint, days, allow_real, mode)
     # Re-pairing populated workspaces would disclose old projects to a new peer.
     with (root / "trust.dpapi").open("xb") as f:
         f.write(protect(json.dumps(policy).encode()))
 
 
-def add_peer(root, card_path, fingerprint, days=30, allow_real=False):
+def add_peer(root, card_path, fingerprint, days=30, allow_real=False, mode="original"):
     """Add a scoped company to a stopped studio, retaining the G2 owner pair."""
     from g2_desktop import Instance
 
@@ -94,9 +99,12 @@ def add_peer(root, card_path, fingerprint, days=30, allow_real=False):
         if not instance.primary:
             raise PermissionError("请先退出准备工作区")
         user.check(root)
-        grant = _grant(root, card_path, fingerprint, days, allow_real)
+        grant = _grant(root, card_path, fingerprint, days, allow_real, mode)
         if grant["me"] != user.me or grant["peer"]["role"] != "enterprise":
             raise PermissionError("本机身份或对端角色不匹配")
+        from g3_scope import LEVELS
+        if LEVELS.index(mode) > LEVELS.index(user.policy.get("mode", "original")):
+            raise PermissionError("附加授权不能超出主授权")
         grant["end"] = min(grant["end"], user.policy["end"])
         for old in [user.policy, *user.policy.get("additional", [])]:
             if any(old["peer"][key] == grant["peer"][key] for key in ("actor_id", "public")):
@@ -115,6 +123,36 @@ def add_peer(root, card_path, fingerprint, days=30, allow_real=False):
         return grant["peer"]["actor_id"]
 
 
+def review_trust(root, fingerprint, days, revoke=False):
+    """Record an administrator's offline check after matching the pinned peer key."""
+    from g2_desktop import Instance
+    path = root / "trust.dpapi"
+    policy = json.loads(protect(path.read_bytes(), True))
+    with Instance(root, policy["me"]["actor_id"]) as instance:
+        if not instance.primary or (root / "revoked").exists() or not 1 <= days <= 365:
+            raise PermissionError("请停写后核对授权及有效期")
+        if not policy["start"] <= utc() < policy["end"] or policy.get("reviewed_at", policy["start"]) > utc():
+            raise PermissionError("请核对系统时间和主授权")
+        for grant in [policy, *policy.get("additional", [])]:
+            if hashlib.sha256(bytes.fromhex(grant["peer"]["public"])).hexdigest() != fingerprint:
+                continue
+            if grant.get("denied") or not grant["start"] <= utc() < grant["end"]:
+                raise PermissionError("已撤销或已过期的授权不能续用")
+            grant.update(review_revision=grant.get("review_revision", 0)+1, reviewed_at=utc(),
+                         review_until=min(grant["end"], utc(now()+timedelta(days=days))), denied=revoke)
+            if policy["me"]["role"] == "enterprise" and revoke:
+                (root / "revoked").touch(exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=root) as tmp:
+                new = Path(tmp) / "review"
+                with new.open("xb") as stream:
+                    stream.write(protect(json.dumps(policy).encode()))
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                new.replace(path)
+            return
+        raise ValueError("未找到已核准的指纹")
+
+
 @dataclass(frozen=True)
 class Identity:
     me: dict
@@ -122,6 +160,7 @@ class Identity:
     key: Ed25519PrivateKey
     policy: dict
     _workspace: dict | None = None
+    _clock: tuple = field(default_factory=lambda: (now(), time.monotonic()), compare=False)
 
     @property
     def role(self):
@@ -139,9 +178,9 @@ class Identity:
         instant = utc()
         if not self.policy["start"] <= instant < self.policy["end"]:
             raise PermissionError("授权已暂停")
-        yield self.policy
-        for grant in self.policy.get("additional", ()):
-            if grant["start"] <= instant < grant["end"]:
+        for grant in [self.policy, *self.policy.get("additional", ())]:
+            if (not grant.get("denied") and grant.get("reviewed_at", grant["start"]) <= instant
+                    < min(grant["end"], grant.get("review_until", grant["end"]))):
                 yield grant
 
     @property
@@ -174,6 +213,13 @@ class Identity:
         raise PermissionError("签发人、公钥或接收方与授权不匹配")
 
     def check(self, root):
+        wall, tick = self._clock
+        if abs((now()-wall).total_seconds() - (time.monotonic()-tick)) > 300:
+            raise PermissionError("系统时间异常，请核对时间和授权")
+        if (self.policy.get("reviewed_at", self.policy["start"]) > utc()
+                or self.policy.get("review_until", self.policy["end"]) <= utc()
+                or (self.role == "enterprise" and self.policy.get("denied"))):
+            raise PermissionError("请更新对端授权及撤销记录")
         if not self.policy["start"] <= utc() < self.policy["end"] or (root / "revoked").exists():
             raise PermissionError("授权已暂停")
         if json.loads(protect((root / "trust.dpapi").read_bytes(), True)) != (self._workspace or self.policy):
@@ -226,7 +272,8 @@ def demo_multi(base):
 
 def main():
     parser = argparse.ArgumentParser(description="研集离线工作区")
-    parser.add_argument("action", choices=["demo", "demo-multi", "init", "trust", "add-peer", "revoke"])
+    parser.add_argument("action", choices=["demo", "demo-multi", "init", "trust", "add-peer", "revoke",
+                                           "review-peer", "revoke-peer"])
     parser.add_argument("--root", type=Path)
     parser.add_argument("--role", choices=["studio", "enterprise"])
     parser.add_argument("--alias")
@@ -234,6 +281,7 @@ def main():
     parser.add_argument("--fingerprint")
     parser.add_argument("--days", type=int, default=30)
     parser.add_argument("--allow-real", action="store_true")
+    parser.add_argument("--mode", choices=["original", "copy", "knowledge", "internal"], default="original")
     args = parser.parse_args()
     if args.action == "demo-multi":
         demo_multi(args.root or default_base())
@@ -246,9 +294,12 @@ def main():
     elif args.action == "init" and args.role and args.alias:
         print(provision(args.root, args.role, args.alias))
     elif args.action == "trust" and args.card and args.fingerprint:
-        authorize(args.root, args.card, args.fingerprint, args.days, args.allow_real)
+        authorize(args.root, args.card, args.fingerprint, args.days, args.allow_real, args.mode)
     elif args.action == "add-peer" and args.card and args.fingerprint:
-        print(add_peer(args.root, args.card, args.fingerprint, args.days, args.allow_real))
+        print(add_peer(args.root, args.card, args.fingerprint, args.days, args.allow_real, args.mode))
+    elif args.action in ("review-peer", "revoke-peer") and args.fingerprint:
+        review_trust(args.root, args.fingerprint, args.days, args.action == "revoke-peer")
+        print("授权记录已更新。旧备份不能用于新授权，请停写重备并通知对端核对已交接材料。")
     elif args.action == "revoke":
         (args.root / "revoked").touch(exist_ok=True)
     else:

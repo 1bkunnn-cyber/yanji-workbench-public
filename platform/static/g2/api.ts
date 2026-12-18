@@ -8,6 +8,10 @@ export type Candidate=Omit<Field,'action'> & {candidate_id:string;suggestion:str
 export type RecordRow={record_id:string;text:string;revision:number;task_id?:string;actor_id:string}
 export type Annotation=Field & {annotation_id:string;revision:number;evidence_id:string}
 export type Payload={
+  local_copies?:string[]
+  coverage:{task_id:string;package:string;operator:string;sender:string;state:string;note:string;question:string;receipts:string[]}[]
+  legacy?:{digest:string;entities:{table:string;id:string;source:unknown}[]}
+  events?:unknown[]
   items?:unknown[]
   project:{name:string;category:string;background:string;nature:string}
   batches:{mode:string;instruction:string}[]
@@ -20,14 +24,35 @@ export type Payload={
   evidence:(LocationRef & {evidence_id:string;checked:boolean})[]
 }
 export type Draft={text:string;object_label:string;task_ids:string[];locations:LocationRef[];question:string;department:string;kind:string;asset_id:string;record_id?:string;requested?:boolean;speaker_alias?:string;reference_ids:string[];points?:{kind:string;text:string;location:number|null;supports:number|null}[]}
-export type Snapshot=Payload & {comparison:{sender:string;operator:string;receipt:string;task:string;speaker:string;text:string;status:string;revision:number;followup:string}[];snapshot_revision:number;draft?:Draft;received:boolean;history:{package_id:string;recipient?:string;recipient_alias?:string;contract:string;at:string;status:string}[];inbox:{receipt_id:string;sender?:string;sender_alias?:string;status:string;accepted_count?:number;data:Payload}[]}
-export type ProjectList={role:string;alias:string;peer:string;peers:{actor_id:string;alias:string}[];mode:string;pending:boolean;projects:{project_id:string;label:string;snapshot_revision:number}[]}
+export type Snapshot=Payload & {comparison:{sender:string;operator:string;receipt:string;task:string;speaker:string;text:string;status:string;revision:number;followup:string}[];snapshot_revision:number;draft?:Draft;received:boolean;invite_mode?:string;history:{package_id:string;task_ids?:string[];recipient?:string;recipient_alias?:string;contract:string;at:string;status:string}[];inbox:{receipt_id:string;sender?:string;sender_alias?:string;package_id:string;sender_id?:string;status:string;accepted_count?:number;data:Payload}[]}
+export type ProjectList={role:string;alias:string;peer:string;peers:{actor_id:string;alias:string;mode:string}[];mode:string;pending:boolean;projects:{project_id:string;label:string;snapshot_revision:number}[]}
 export type Preview={preview_id:string;contract:string;sender:string;recipient:string;recipient_id:string;counts:Record<string,number>;duplicate:boolean;data:Payload}
 export const key=()=>crypto.randomUUID()
 export const prefix=(id:string)=>'/projects/'+encodeURIComponent(id)+'/'
 export const describe=(l:Locator)=>l.type==='model'?'三维节点 '+l.node:l.type==='sheet'?l.sheet+' · '+l.range:l.type==='text'?'文字 '+l.start+'–'+l.end:l.type==='file'?'整份资料':(l.page?'第 '+l.page+' 页':'图片')+(l.rect?' · 区域 '+l.rect.map(v=>Math.round(100*v)+'%').join(' '):'')
 export function labelOf(data:Payload,ref:LocationRef){
   return (data.assets.find(a=>a.asset_id===ref.asset_id)?.label||'未附资料')+' · '+describe(ref.locator)
+}
+export function sendFile<T>(path:string,data:FormData,signal:AbortSignal,progress:(n:number)=>void):Promise<T>{
+ return new Promise((resolve,reject)=>{
+   const xhr=new XMLHttpRequest()
+   xhr.open('POST','/api/v07'+path)
+   xhr.setRequestHeader('X-Yanji-Token',token)
+   xhr.responseType='json'
+   xhr.upload.onprogress=e=>{if(e.lengthComputable)progress(Math.floor(e.loaded/e.total*100))}
+   xhr.upload.onload=()=>progress(100)
+   xhr.onload=()=>xhr.status>=200&&xhr.status<300?resolve(xhr.response):reject(Error(xhr.response?.message||'传输失败'))
+   xhr.onerror=async()=>{
+     const id=data.get('request_id')
+     try{
+       if(!id)throw Error()
+       resolve(await api<T>(path.replace(/assets$/,'requests/'+id)))
+     }catch{reject(Error('传输中断，请刷新核对后再试'))}
+   }
+   xhr.onabort=()=>reject(Error('传输已取消，请核对资料列表'))
+   signal.addEventListener('abort',()=>xhr.abort(),{once:true})
+   xhr.send(data)
+ })
 }
 export async function api<T>(path:string,body?:object,asBlob=false):Promise<T>{
   const form=body instanceof FormData

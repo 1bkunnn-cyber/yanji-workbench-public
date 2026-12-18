@@ -2,6 +2,8 @@
 
 ## v0.7.0 G3 开发分支
 
+[Blender](https://www.blender.org/) 5.2.0 作为可选独立进程读取受限 OBJ 和二进制 STL，生成仅含几何的预览。[RapidOCR](https://github.com/RapidAI/RapidOCR) 的 rapidocr-onnxruntime 1.4.4 和 [ONNX Runtime](https://github.com/microsoft/onnxruntime) 1.20.1 用于选区识别。仅提交本项目适配代码与合成测试。应用依赖、模型权重和字体分别核准，未将本机预装环境打入安装包。
+
 [Three.js](https://github.com/mrdoob/three.js) 0.187.0（MIT）及同版 GLTFLoader、OrbitControls 由前端按需加载，版本固定在 npm 锁文件。沿用 Konva 10.11.0 的 Transformer 和 Tabulator 6.7.1 的表格组件。[LibreOffice](https://www.libreoffice.org/) 为可选外部程序，用户在本机独立部署，当前仓库不含其程序、字体或安装包。本轮使用 26.2.7.3 验证合成 DOCX 和 PPTX。若改为随包分发，须另行核对所选发行物的许可与通知文件。
 
 ## v0.7.0 G2 开发分支

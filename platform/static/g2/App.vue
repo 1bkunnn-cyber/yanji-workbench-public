@@ -4,6 +4,8 @@ import {api,key,prefix,type ProjectList,type Preview} from './api'
 import Workspace from './Workspace.vue'
 import Modal from './Modal.vue'
 import Summary from './Summary.vue'
+import Transfer from './Transfer.vue'
+const transfer=ref<InstanceType<typeof Transfer>>()
 const env=ref<ProjectList>(),studio=computed(()=>env.value?.role==='studio')
 const id=ref(''),file=ref<HTMLInputElement>(),modal=ref(''),busy=ref(false),error=ref(''),incoming=ref<Preview>()
 const form=reactive({label:'',category:'',background:'',instruction:'',questions:'',mode:'open',nature:'unknown'})
@@ -22,7 +24,7 @@ async function create(){
 async function read(f?:File){
  const data=new FormData()
  if(f)data.set('file',f)
- incoming.value=await api<Preview>(f?'/imports/preview':'/pending/preview',f?data:{})
+ incoming.value=f?await transfer.value!.upload<Preview>('/imports/preview',data):await api<Preview>('/pending/preview',{})
  open('核对来件')
 }
 function choose(){const el=file.value!,f=el.files?.[0];el.value='';if(f)run(()=>read(f))}
@@ -44,6 +46,7 @@ onMounted(()=>{
 <template>
 <Workspace v-if="id&&env" :pid="id" :env="env" @home="run(home)"/>
 <template v-else>
+<Transfer ref="transfer"/>
 <input hidden ref="file" type="file" accept=".yanji,.zip" @change="choose">
 <header class="top"><b class="brand"><i>研</i>研集</b><span>{{studio?'课题组 · 准备与接收':'企业 · 标注工作台'}}</span><small class="push">本机离线　{{env?.alias}}</small></header>
 <main class="home">
@@ -65,6 +68,7 @@ onMounted(()=>{
 <Modal v-if="modal" :title="modal" :busy="busy" @close="open()">
  <template v-if="modal==='核对来件'&&incoming">
    <p>{{incoming.sender}}　{{incoming.contract}}　{{incoming.duplicate?'重复来件，打开已有记录':''}}</p>
+   <p v-if="incoming.contract==='yanji.receipt/1'">{{incoming.data.events?.length===1?'缺少关联事件，本次仅暂存，不推进接纳基线。':'请核对收件与接纳事件，确认后更新对应基线。'}}</p>
    <Summary :data="incoming.data"/>
  </template>
  <template v-else>

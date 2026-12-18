@@ -7,7 +7,7 @@ run until the authorized operator explicitly retires the original workspace.
 from __future__ import annotations
 
 import argparse
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 import hashlib
 import json
 import os
@@ -115,7 +115,7 @@ def _inventory(conn, user):
         _check(doc["project_id"] == pid and doc["snapshot_revision"] == rev)
         revisions[pid] = rev
         for entry in doc["history"]:
-            archives[entry["package_id"]] = pid
+            archives[entry["package_id"]] = (pid, entry.get("wire_project", pid))
             if entry.get("receipt"):
                 events = entry["receipt"]["events"]
                 _check(any(e["package_id"] == entry["package_id"] and e["status"] == "accepted"
@@ -143,9 +143,9 @@ def _inventory(conn, user):
                     refs["objects/" + sha] = sha
     for pkg, pid, sha, manifest in conn.execute("SELECT package,project,hash,manifest FROM outputs"):
         m = json.loads(manifest)
-        _check(archives.pop(pkg, None) == pid and m["package_id"] == pkg and m["project_id"] == pid
+        _check(archives.pop(pkg, None) == (pid, m["project_id"]) and m["package_id"] == pkg
                and re.fullmatch("[0-9a-zA-Z_-]{1,64}", pkg))
-        if m["grant"]["expires_at"] > utc():
+        if m["grant"]["expires_at"] > utc() and m["grant"]["recipient"] in {p["actor_id"] for p in user.peers}:
             refs["exports/" + pkg + ".yanji"] = sha
     _check(not archives)
     counts = {table: conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0] for table in TABLES}
@@ -199,7 +199,8 @@ def _transfer(source, dest, *, decrypt):
     # DPAPI protects individual chunks. The protected inventory authenticates
     # their ordering, file identity and completeness through the plaintext hash.
     h = hashlib.sha256()
-    with source.open("rb") as src, dest.open("xb") as out:
+    _check(dest is not None or decrypt)
+    with source.open("rb") as src, (dest.open("xb") if dest is not None else nullcontext()) as out:
         while True:
             if decrypt:
                 size = src.read(4)
@@ -213,7 +214,8 @@ def _transfer(source, dest, *, decrypt):
                     raw = protect(block, True)
                 except Exception as exc:
                     raise BackupError("副本损坏或用户不符") from exc
-                out.write(raw)
+                if out is not None:
+                    out.write(raw)
             else:
                 raw = src.read(BLOCK)
                 if not raw:
@@ -222,15 +224,21 @@ def _transfer(source, dest, *, decrypt):
                 out.write(len(block).to_bytes(4, "big"))
                 out.write(block)
             h.update(raw)
-        out.flush()
-        os.fsync(out.fileno())
+        if out is not None:
+            out.flush()
+            os.fsync(out.fileno())
     return h.hexdigest()
 
 
 def backup(root, destination):
     root, dest = _local(root), _local(destination)
     _separate(root, dest)
-    with _stopped(root) as user, _snapshot(root, user) as (copy, refs, revs, counts, stamp):
+    with _stopped(root) as user:
+        return _locked_backup(root, dest, user)
+
+
+def _locked_backup(root, dest, user):
+    with _snapshot(root, user) as (copy, refs, revs, counts, stamp):
         seal = dict(format=VERSION, at=utc(), policy=_identity(user), revisions=revs, counts=counts,
                     stamp=stamp, files={DB: file_hash(copy), **refs})
         with _new_folder(dest) as tmp:
@@ -239,8 +247,7 @@ def backup(root, destination):
                 chunk = tmp / str(i)
                 _check(_transfer(src, chunk, decrypt=False) == sha)
                 # Verify actual stored bytes without publishing decrypted content.
-                with tempfile.TemporaryDirectory(dir=root) as verify:
-                    _check(_transfer(chunk, Path(verify)/"check", decrypt=True) == sha)
+                _check(_transfer(chunk, None, decrypt=True) == sha)
             _write(tmp/MANIFEST, protect(encode(seal).encode()))
             _check(_read_seal(tmp) == seal)
             user.check(root)

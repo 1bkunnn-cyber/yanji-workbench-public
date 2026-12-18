@@ -75,22 +75,33 @@ class Workspace:
 
     def listing(self):
         self.auth()
+        active = {p["actor_id"] for p in self.user.peers}
         with closing(self.connect()) as db:
             projects = [dict(project_id=p, label=name, snapshot_revision=r)
-                        for p, name, r in db.execute(
-                            "SELECT id,name,rev FROM projects WHERE json_extract(body,'$.invite_end') IS NULL "
-                            "OR json_extract(body,'$.invite_end') > ? ORDER BY rowid DESC", (utc(),))]
-        return dict(projects=projects, peers=[dict(actor_id=p["actor_id"], alias=p["alias"]) for p in self.user.peers],
+                        for p, name, r, owner in db.execute(
+                            "SELECT id,name,rev,coalesce(json_extract(body,'$.source_peer'),"
+                            "CASE WHEN json_extract(body,'$.received') THEN json_extract(body,'$.inbox[0].sender') END) "
+                            "FROM projects "
+                            "WHERE json_extract(body,'$.invite_end') IS NULL "
+                            "OR json_extract(body,'$.invite_end') > ? ORDER BY rowid DESC", (utc(),))
+                        if not owner or owner in active]
+        peers = [dict(actor_id=p["actor_id"], alias=p["alias"],
+                      mode=self.user.for_peer(p["actor_id"]).policy.get("mode", "original"))
+                 for p in self.user.peers]
+        return dict(projects=projects, peers=peers,
                     role=self.user.role, alias=self.user.me["alias"],
                     peer=self.user.peer["alias"], mode="approved" if self.user.policy["allow_real"] else "synthetic")
 
-    @staticmethod
-    def get(db, pid):
+    def get(self, db, pid):
         row = db.execute("SELECT body FROM projects WHERE id=?", (pid,)).fetchone()
         if not row:
             return None
         doc = json.loads(row[0])
         require("invite_end" not in doc or doc["invite_end"] > utc(), "SCOPE")
+        if doc.get("source_peer"):
+            self.user.for_peer(doc["source_peer"])
+        elif doc.get("received") and doc.get("inbox"):
+            self.user.for_peer(doc["inbox"][0].get("sender", self.user.recipient))
         return doc
 
     def snapshot(self, pid):
@@ -98,9 +109,16 @@ class Workspace:
         with closing(self.connect()) as db:
             doc = self.get(db, pid)
         require(doc, "SCOPE")
-        doc["inbox"] = [e for e in doc["inbox"] if e["expires_at"] > utc()]
+        active = {p["actor_id"] for p in self.user.peers}
+        doc["inbox"] = [e for e in doc["inbox"] if e["expires_at"] > utc()
+                        and e.get("sender", self.user.recipient) in active]
         from g3_review import comparison
         doc["comparison"] = comparison(doc, self.user.peer)
+        if self.user.role == "studio":
+            from g3_ledger import coverage
+            doc["coverage"] = coverage(doc, self.user)
+            doc["coverage_events"] = [event for event in doc.get("coverage_events", [])
+                                      if any(e["receipt_id"] == event["receipt"] for e in doc["inbox"])]
         return doc
 
     def output(self, pid, package):
@@ -111,6 +129,8 @@ class Workspace:
         require(row and utc() < json.loads(row[1])["grant"]["expires_at"], "SCOPE")
         self.user.for_peer(json.loads(row[1])["grant"]["recipient"])
         path = self.exports / (package + ".yanji")
+        from g3_recovery import publish
+        publish(path, row[0])
         require(path.is_file() and row[0] == file_hash(path), "CONFLICT")
         return path
 
@@ -170,7 +190,9 @@ class Workspace:
         g = m["grant"]
         require(m["sender"] == user.recipient and g["recipient"] == self.user.actor and
                 g["purpose"] == "g2" and g["expires_at"] and g["expires_at"] > utc() and
-                not g["can_delegate"] and g["mode"] == "original", "SCOPE")
+                not g["can_delegate"] and g["mode"] in ("original", "copy", "knowledge"), "SCOPE")
+        from g3_scope import incoming
+        incoming(user, m, data)
         require(m["contract"] in ((TASK, RECEIPT) if self.user.role == "enterprise" else (DELIVERY,)), "SCOPE")
         if m["contract"] != RECEIPT:
             require(data["project"]["nature"] == "synthetic" or user.policy["allow_real"], "SCOPE")
@@ -181,7 +203,7 @@ class Workspace:
             require(all(r["operator_id"] == user.recipient for r in data["records"] + data["annotations"])
                     and all(r["actor_id"] == user.recipient for r in
                             data["annotations"] + data["decisions"] + data["source_checks"]), "SCOPE")
-            require(not any(r["depends_on"] or r["base_revision"] for r in data["items"]), "UNSUPPORTED")
+            require(not any(r["depends_on"] for r in data["items"]), "UNSUPPORTED")
 
     def preview_import(self, source):
         self.auth()
@@ -201,8 +223,27 @@ class Workspace:
             folder.cleanup()
             raise
 
+    def link_question(self, db, doc, ref):
+        from g3_increment import link_question
+        require(self.user.role == "studio" and isinstance(ref, dict), "SCOPE")
+        source = self.get(db, ref["project_id"])
+        require(source, "SCOPE")
+        entry = find(source["inbox"], "receipt_id", ref["receipt_id"])
+        self.user.for_peer(entry.get("sender", self.user.recipient))
+        link_question(doc, source, ref)
+
+    @staticmethod
+    def receiving_project(db, m, d):
+        if m["contract"] == DELIVERY and m["reply_to"]:
+            source = db.execute("SELECT project,manifest FROM outputs WHERE package=?",
+                                (m["reply_to"]["package_id"],)).fetchone()
+            require(source and json.loads(source[1])["project_id"] == d["project_id"], "SCOPE")
+            return source[0]
+        return d["project_id"]
+
     def match(self, db, m, d, sha):
-        old = self.get(db, d["project_id"])
+        pid = self.receiving_project(db, m, d)
+        old = self.get(db, pid)
         row = db.execute("SELECT hash,result FROM imports WHERE package=?", (m["package_id"],)).fetchone()
         if row:
             require(row[0] == sha, "CONFLICT", "同一包号对应不同文件")
@@ -216,10 +257,12 @@ class Workspace:
                 require(not any(a["candidate_id"] for a in d["annotations"]), "SCOPE")
             else:
                 out = db.execute("SELECT hash,manifest,items FROM outputs WHERE project=? AND package=?",
-                                 (d["project_id"], reply["package_id"])).fetchone()
+                                 (pid, reply["package_id"])).fetchone()
                 require(old and out and out[0] == reply["sha256"], "SCOPE")
                 sent = json.loads(out[1])
                 require(sent["grant"]["recipient"] == m["sender"], "SCOPE")
+                modes = ("knowledge", "copy", "original")
+                require(modes.index(m["grant"]["mode"]) <= modes.index(sent["grant"]["mode"]), "SCOPE")
                 require(sent["contract"] == TASK and sent["assignment"] == m["assignment"]
                         and sent["snapshot_revision"] == reply["snapshot_revision"]
                         and sent["grant"]["expires_at"] >= m["grant"]["expires_at"] > utc(), "STALE")
@@ -250,14 +293,27 @@ class Workspace:
                             rows = [r for r in d["rows"] if (r["row_id"], r["asset_id"], r["field"]) == key]
                             require(len(rows) == 1 and rows[0] in issued.get("rows", []), "CONFLICT")
         else:
-            require(old and not d["notices"] and len(d["events"]) == 2, "UNSUPPORTED")
-            event = find(d["events"], "status", "accepted")
-            first = find(d["events"], "status", "received")
+            from g3_increment import receipt_chain
+            require(old, "SCOPE")
+            prior_row = find(old["history"], "package_id", d["events"][0]["package_id"])
+            if prior_row.get("pending_receipt"):
+                require(prior_row["pending_until"] > utc() or len(d["events"]) == 2,
+                        "STALE", "暂存事件已到期，请获取完整回执")
+                if prior_row["pending_until"] <= utc():
+                    prior_row.pop("pending_receipt")
+            event = receipt_chain(old, d)
+            for e in d["events"]:
+                collision = db.execute(
+                    "SELECT 1 FROM projects p, json_each(p.body,'$.history') h, "
+                    "json_each(coalesce(json_extract(h.value,'$.receipt.events'), "
+                    "json_extract(h.value,'$.pending_receipt.events'))) ev "
+                    "WHERE p.id<>? AND json_extract(ev.value,'$.receipt_id')=? LIMIT 1",
+                    (pid, e["receipt_id"])).fetchone()
+                require(not collision, "CONFLICT", "回执事件已属于其他项目")
             out = db.execute("SELECT hash,manifest,items FROM outputs WHERE project=? AND package=?",
                              (d["project_id"], event["package_id"])).fetchone()
-            require(out and out[0] == event["sha256"] and first["previous_receipt_id"] is None
-                    and event["previous_receipt_id"] == first["receipt_id"]
-                    and all(event[k] == old["batches"][0][k] for k in ("batch_id", "round")), "CONFLICT")
+            require(out and all(out[0] == e["sha256"] and all(e[k] == old["batches"][0][k]
+                    for k in ("batch_id", "round")) for e in d["events"]), "CONFLICT")
             original = json.loads(out[1])
             require(original["contract"] == DELIVERY and original["assignment"] == m["assignment"]
                     and original["grant"]["expires_at"] >= m["grant"]["expires_at"] > utc(), "SCOPE")
@@ -265,6 +321,8 @@ class Workspace:
             if prior:
                 require(all(prior[k] == d[k] for k in ("events", "results", "notices")), "CONFLICT")
                 return dict(handle(old), receipt_id=event["receipt_id"], duplicate=True)
+            if event["status"] == "received":
+                return None
             items = {r["item_id"]: r for r in json.loads(out[2])}
             require(len(items) == len(d["results"]), "CONFLICT")
             for r in d["results"]:
@@ -279,10 +337,13 @@ class Workspace:
         v = self.take(b, "import")
         m, data, sha = v["m"], v["d"], v["sha"]
         self.check_inbound(m, data)
+        if m["contract"] == RECEIPT:
+            data = deepcopy(data)
         duplicate = self.match(db, m, data, sha)
+        require(data == v["d"], "STALE", "回执链已经变化，请重新预览并确认")
         if duplicate:
             return None, dict(duplicate, duplicate=True)
-        pid, rid = data["project_id"], uid()
+        pid, rid = self.receiving_project(db, m, data), uid()
         doc = self.get(db, pid)
         if m["contract"] == TASK:
             doc = domain.state(deepcopy(data))
@@ -290,22 +351,29 @@ class Workspace:
             doc["invitation"] = dict(m["assignment"], package_id=m["package_id"], sha256=sha,
                                      snapshot_revision=m["snapshot_revision"])
             doc["invite_end"] = m["grant"]["expires_at"]
+            doc["invite_mode"] = m["grant"]["mode"]
             doc["snapshot_revision"] = 1
         elif m["contract"] == DELIVERY:
             deadline = min(m["grant"]["expires_at"], self.user.for_sender(m).policy["end"])
             if not doc:
                 doc = domain.state({k: data[k] for k in ("project_id", "project", "batches")})
-                doc.update(snapshot_revision=1, received=True, invite_end=deadline)
+                doc.update(snapshot_revision=1, received=True, invite_end=deadline, source_peer=m["sender"])
             doc["inbox"].append(dict(receipt_id=rid, package_id=m["package_id"], status="received",
                                      sender=m["sender"], sender_alias=self.user.for_sender(m).peer["alias"],
-                                     assignment=m["assignment"], sha256=sha, at=utc(), data=data,
+                                     assignment=m["assignment"], mode=m["grant"]["mode"], sha256=sha, at=utc(), data=data,
                                      expires_at=deadline))
         else:
-            event = find(data["events"], "status", "accepted")
+            event = data["events"][0] if len(data["events"]) == 1 else find(data["events"], "status", "accepted")
             row = find(doc["history"], "package_id", event["package_id"])
             require(row["contract"] == DELIVERY, "CONFLICT")
-            row["status"] = "accepted"
-            row["receipt"] = data
+            if len(data["events"]) == 1:
+                row["pending_receipt"] = data
+                row["pending_until"] = m["grant"]["expires_at"]
+            else:
+                row.pop("pending_receipt", None)
+                row.pop("pending_until", None)
+                row["status"] = "accepted"
+                row["receipt"] = data
             rid = event["receipt_id"]
             doc["snapshot_revision"] += 1
         for asset in data.get("assets", []):
@@ -330,7 +398,16 @@ class Workspace:
                 require(len(user.peers) == 1 or b.get("recipient_id"), "SCOPE", "请选择接收工程师")
                 user = user.for_peer(b.get("recipient_id") or user.recipient)
             require(doc["project"]["nature"] == "synthetic" or user.policy["allow_real"], "SCOPE")
-            manifest, data = project(doc, b, user, primary=self.user.recipient)
+            from g3_scope import outgoing, enforce
+            from g3_increment import increment
+            b = outgoing(doc, b, user)
+
+            def project_scope(selection):
+                m, d = project(doc, selection, user, primary=self.user.recipient)
+                enforce(doc, selection, m, d)
+                return m, d
+
+            manifest, data = increment(doc, b, project_scope) if b.get("incremental") else project_scope(b)
         folder = tempfile.TemporaryDirectory(dir=self.temp)
         try:
             path = Path(folder.name) / "preview.part"
@@ -356,8 +433,9 @@ class Workspace:
         m = v["m"]
         peer = self.user.for_peer(m["grant"]["recipient"])
         if m["contract"] == TASK:
-            require(not any(h["contract"] == TASK and h.get("recipient", self.user.recipient) == peer.recipient
-                            for h in doc["history"]), "CONFLICT", "该工程师已收到本轮分派，请使用原包")
+            from g3_increment import complementary
+            extra = complementary(doc, peer.recipient, self.user.recipient, set(m["selection"]["task_ids"]))
+            require(extra == (m["project_id"] != doc["project_id"]), "STALE", "分派状态已变化，请重新预览")
         require("invite_end" not in doc or doc["invite_end"] > utc(), "SCOPE")
         package = m["package_id"]
         path = self.exports / (package + ".yanji")
@@ -365,9 +443,11 @@ class Workspace:
         self.auth()
         with v["path"].open("r+b") as f:
             os.fsync(f.fileno())
-        os.replace(v["path"], path)
+        os.replace(v["path"], path.with_suffix(".pending"))
         db.execute("INSERT INTO outputs VALUES (?,?,?,?,?)", (package, doc["project_id"], v["sha"],
                                                             encode(m), encode(v["items"])))
         doc["history"].append(dict(package_id=package, contract=m["contract"], at=utc(), status="generated",
-                                   recipient=peer.recipient, recipient_alias=peer.peer["alias"]))
+                                   recipient=peer.recipient, recipient_alias=peer.peer["alias"],
+                                   mode=m["grant"]["mode"], wire_project=m["project_id"],
+                                   task_ids=m.get("selection", {}).get("task_ids", [])))
         return dict(package_id=package, sha256=v["sha"], path=str(path))

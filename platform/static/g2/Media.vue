@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {ref,watch,nextTick,onMounted,onBeforeUnmount,shallowRef,defineAsyncComponent,computed} from 'vue'
 const Model=defineAsyncComponent(()=>import('./Model.vue'))
+import Ocr from './Ocr.vue'
 const modelData=shallowRef<ArrayBuffer>()
 const model=ref<{clear:()=>void}>()
 import {api,prefix,describe,type Asset,type LocationRef,type Locator} from './api'
@@ -9,12 +10,16 @@ import type {TabulatorFull} from 'tabulator-tables'
 import type {PDFDocumentLoadingTask} from 'pdfjs-dist'
 const props=defineProps<{project:string;asset:Asset;target?:Locator;marks:Locator[];receipt?:string}>()
 type Cell=LocationRef & {raw:string}
-const emit=defineEmits<{select:[l:LocationRef,raw:string];range:[r:Cell[]];'clear-selection':[]}>()
+const emit=defineEmits<{select:[l:LocationRef,raw:string];range:[r:Cell[]];'clear-selection':[];ocr:[l:LocationRef,raw:string]}>()
 const {asset_id,label}=props.asset
 const host=ref<HTMLDivElement>(),view=ref<HTMLDivElement>(),error=ref(''),mode=ref('loading'),page=ref(props.target?.page||1),pages=ref(1),zoom=ref(1),show=ref(true),chosen=ref<Locator>(),manual=ref(''),text=ref('')
 let K:typeof Konva,stage:Konva.Stage|undefined,layer:Konva.Layer,resize:ResizeObserver|undefined,source:HTMLImageElement|HTMLCanvasElement|undefined,pdf:PDFDocumentLoadingTask|undefined,disposed=false,url='',sequence=0
 function select(locator:Locator,raw=''){chosen.value=locator;emit('select',{asset_id,locator},raw)}
 const office=/\.(docx|pptx)$/i.test(label)
+const converted=/\.(obj|stl)$/i.test(label)
+async function sha(data:ArrayBuffer){
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),x=>x.toString(16).padStart(2,'0')).join('')
+}
 let rendition:string|undefined
 const changing=ref(false)
 const relevant=computed(()=>props.marks.filter(l=>l.rect&&(!l.page||l.page===page.value)&&(!office||!!rendition&&l.rendition===rendition)))
@@ -189,11 +194,13 @@ onMounted(async()=>{
   try{
     if(props.asset.form==='reference'){mode.value='未附原件，无法核对具体位置。';return}
     if(/\.(csv|xlsx)$/i.test(label)){await loadSheet();return}
-    if(!office&&!/\.(png|jpe?g|webp|gif|bmp|pdf|txt|md|glb)$/i.test(label)){mode.value='此格式可按整件说明';return}
-    const blob=await api<Blob>(prefix(props.project)+(props.receipt?'inbox/'+props.receipt+'/':'')+(office?'renditions/':'assets/')+asset_id,undefined,true)
-    if(/\.glb$/i.test(label)){
+    if(!office&&!converted&&!/\.(png|jpe?g|webp|gif|bmp|pdf|txt|md|glb)$/i.test(label)){mode.value='此格式可按整件说明';return}
+    const blob=await api<Blob>(prefix(props.project)+(props.receipt?'inbox/'+props.receipt+'/':'')+(office||converted?'renditions/':'assets/')+asset_id,undefined,true)
+    if(converted||/\.glb$/i.test(label)){
       if(blob.size>64*1024*1024)throw Error('模型超过 64 MiB，仅可整件引用')
-      modelData.value=await blob.arrayBuffer();mode.value='model';return
+      modelData.value=await blob.arrayBuffer()
+      if(converted)rendition='glb-sha256:'+await sha(modelData.value)
+      mode.value='model';return
     }
     if(disposed)return
     if(/\.(txt|md)$/i.test(label)){
@@ -206,7 +213,7 @@ onMounted(async()=>{
       const lib=await import('pdfjs-dist')
       lib.GlobalWorkerOptions.workerSrc=(await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default
       const data=await blob.arrayBuffer()
-      if(office)rendition='pdf-sha256:'+Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),x=>x.toString(16).padStart(2,'0')).join('')
+      if(office)rendition='pdf-sha256:'+await sha(data)
       if(disposed)return
       pdf=lib.getDocument({data,useWasm:false,useWorkerFetch:false})
       pages.value=(await pdf.promise).numPages
@@ -228,6 +235,7 @@ onBeforeUnmount(()=>{disposed=true;resize?.disconnect();table.value?.destroy();s
     <button aria-label="缩小" @click="zoom=Math.max(.25,zoom-.25)">−</button><button @click="zoom=1">{{Math.round(zoom*100)}}%</button><button aria-label="放大" @click="zoom=Math.min(4,zoom+.25)">＋</button>
     <template v-if="pdf"><small v-if="office">派生 PDF</small><button :disabled="changing||page<=1" @click="changePage(page-1)">上一页</button>{{page}} / {{pages}}<button :disabled="changing||page>=pages" @click="changePage(page+1)">下一页</button><button :disabled="changing" @click="select(pageLoc());draw()">选本页</button></template>
     <button v-if="chosen?.rect" @click="unselect">重新框选</button>
+    <Ocr v-if="!changing&&chosen?.rect&&source&&!receipt" :key="JSON.stringify(chosen)" :source="source" :locator="chosen" :project="project" :asset-id="asset_id" @adopt="raw=>chosen&&emit('ocr',{asset_id,locator:chosen},raw)"/>
     <select v-if="relevant.length" aria-label="回看本页标记" value="" @change="(e)=>{const el=e.target as HTMLSelectElement;locate(relevant[Number(el.value)]);el.value=''}">
       <option value="" disabled>回看 {{relevant.length}} 处</option>
       <option v-for="(m,i) in relevant" :value="i" :key="i">{{i+1}} · {{describe(m)}}</option>
@@ -240,7 +248,7 @@ onBeforeUnmount(()=>{disposed=true;resize?.disconnect();table.value?.destroy();s
     <button @click="selectPage">选本页</button><button @click="table?.selectRow('active')">选筛选结果</button><button @click="table?.deselectRow()">清空 {{count}}</button>
   </div>
   <p class="error" v-if="error">{{error}}</p>
-  <Model v-if="mode==='model'&&modelData" ref="model" :data="modelData" :target="target" @pick="select($event)" @clear="unselect"/>
+  <Model v-if="mode==='model'&&modelData" ref="model" :data="modelData" :target="target" :rendition="rendition" @pick="select($event)" @clear="unselect"/>
   <div v-else class="viewport" ref="view" :inert="changing" :class="{grid:mode==='table',drawing:mode==='visual'}">
     <div ref="host" class="media-host"></div>
     <pre v-if="mode==='text'" ref="textHost" tabindex="0" @mouseup="captureText" @keyup.shift="captureText">{{text}}</pre>

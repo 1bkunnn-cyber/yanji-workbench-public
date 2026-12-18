@@ -170,6 +170,7 @@ try {
    await e.getByRole('button',{name:/sample\.docx · 第 1 页/}).first().waitFor()
    console.log('PASS LibreOffice to local PDF.js and page evidence')
  }
+ if(process.env.YANJI_OCR_PYTHON)await (await import('./ocr_test.mjs')).testOcr(e)
  assert.deepEqual(errors,[])
  console.log('PASS dual-browser handoff, Konva transform, evidence, draft, decisions, delivery, receipt, CSV candidate correction and batch selection, text, GLB node recall')
 } catch(err){

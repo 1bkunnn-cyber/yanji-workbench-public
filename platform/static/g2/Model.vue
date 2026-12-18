@@ -5,7 +5,7 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import type {Locator} from './api'
 
-const props=defineProps<{data:ArrayBuffer;target?:Locator}>()
+const props=defineProps<{data:ArrayBuffer;target?:Locator;rendition?:string}>()
 const emit=defineEmits<{pick:[l:Locator];clear:[]}>()
 const area=ref<HTMLDivElement>(),error=ref(''),ready=ref(false),active=ref('')
 const options=ref<{key:string;name:string}[]>([])
@@ -52,10 +52,16 @@ function choose(key:string,pose?:number[]){
   helper=new BoxHelper(node,0xf58020)
   scene.add(helper);active.value=key
   camera.updateMatrixWorld()
-  emit('pick',{type:'model',node:key,camera:pose??camera.matrixWorld.toArray()})
+  emit('pick',{type:'model',node:key,camera:pose??camera.matrixWorld.toArray(),...(props.rendition?{rendition:props.rendition}:{})})
   draw()
 }
-function locate(l?:Locator){if(ready.value&&l?.type==='model')choose(l.node||'',l.camera)}
+function locate(l?:Locator){
+  if(!ready.value||l?.type!=='model')return
+  if(l.rendition!==props.rendition){
+    clear();error.value='派生模型版本不同，请重新定位';emit('clear');return
+  }
+  choose(l.node||'',l.camera)
+}
 watch(()=>props.target,locate)
 let start:Vector2|undefined
 function pick(e:PointerEvent){
@@ -130,6 +136,7 @@ defineExpose({clear})
 </script>
 <template>
   <div class="tools" v-if="ready">
+    <small v-if="rendition">派生模型 · 仅几何</small>
     <small>拖动旋转，滚轮缩放，点选部件</small>
     <select aria-label="模型节点" :value="active" @change="choose(($event.target as HTMLSelectElement).value)">
       <option disabled value="">选择节点</option>

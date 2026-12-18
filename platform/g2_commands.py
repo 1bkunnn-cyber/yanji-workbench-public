@@ -76,12 +76,17 @@ class Service(Workspace):
             if previous:
                 require(fingerprint == previous[0], "CONFLICT", "请求编号已用于其他操作")
                 return self.replay(db, json.loads(previous[1]), pid)
+            if getattr(self, "desktop_backup", False) and not transient:
+                from g3_recovery import daily
+                daily(self)
             revision = doc and doc["snapshot_revision"]
             if pid:
                 require(type(body["snapshot_revision"]) is int and revision == body["snapshot_revision"],
                         "STALE", "已发生其他修改，请刷新后重试")
             if op == "projects":
                 doc = domain.new_project(body)
+                if body.get("followup_of") is not None:
+                    self.link_question(db, doc, body["followup_of"])
                 require(self.user.policy["allow_real"] or doc["project"]["nature"] == "synthetic", "SCOPE",
                         "演示空间只能处理合成资料")
                 result = handle(doc)
@@ -112,6 +117,8 @@ class Service(Workspace):
                     if op not in ("imports", "exports", "drafts"):
                         db.execute("INSERT INTO revisions VALUES(?,?,?)", (key, current, content))
                 db.execute("INSERT INTO commands VALUES (?,?,?,?)", (pid, rid, fingerprint, encode(result)))
+            if op == "exports":
+                self.output(pid, result["package_id"])
             if op == "annotations":
                 v = self.previews[body["preview_id"]]
                 v["rev"] = doc["snapshot_revision"]
@@ -128,13 +135,37 @@ class Service(Workspace):
             return self.prepare(doc, b)
         if op == "exports":
             return self.issue(db, doc, b)
+        if op == "classify":
+            require(not doc["received"] and not doc["history"] and doc["project"]["nature"] == "unknown"
+                    and self.user.policy["allow_real"] and b.get("reviewed") is True, "SCOPE")
+            require(b["nature"] in ("synthetic", "real"))
+            doc["project"]["nature"] = b["nature"]
+            doc["classification"] = dict(at=utc(), actor=self.user.actor, nature=b["nature"])
+            return doc["classification"].copy()
+        if op == "coverage":
+            from g3_ledger import mark
+            require(studio, "SCOPE")
+            if b.get("copy_id"):
+                self.asset(doc["project_id"], b["copy_id"])
+            return mark(doc, self.user, b)
         if op == "assets":
-            require(not studio or not (doc["history"] or doc["received"]), "SCOPE")
+            supplemental = studio and bool(doc["history"])
+            require(not studio or not doc["received"] and (not supplemental or b.get("approved_copy") == "yes"), "SCOPE")
             path, name = upload
             if name.lower().endswith(".glb"):
                 g3_media.glb_nodes(path)
             self.save_blob(path, payload["file"]["sha256"])
-            return domain.add_file(doc, name, payload["file"]["sha256"], b.get("source", "other"))
+            result = domain.add_file(doc, name, payload["file"]["sha256"], b.get("source", "other"))
+            if b.get("approved_copy") == "yes":
+                item = doc["assets"][-1]
+                require(not any(a["sha256"] == item["sha256"] and a["form"] != "copy"
+                                for a in doc["assets"][:-1]), "SCOPE", "与已有原件相同，请另选核准副本")
+                item["form"] = "copy"
+                if supplemental:
+                    doc.setdefault("local_copies", []).append(item["asset_id"])
+                    for task in doc["tasks"]:
+                        task["asset_ids"].remove(item["asset_id"])
+            return result
         if op == "receipts":
             require(studio, "SCOPE")
             return self.accept(doc, b)
@@ -186,16 +217,19 @@ class Service(Workspace):
         return dict(self.lease("annotations", doc, groups=groups, next=1),
                     groups=[len(g) for g in groups], conditions=keys)
 
-    @staticmethod
-    def accept(doc, b):
+    def accept(self, doc, b):
         item = find(doc["inbox"], "receipt_id", b["receipt_id"])
+        self.user.for_peer(item.get("sender", self.user.recipient))
         require(item["expires_at"] > utc() and item["status"] == "received", "STALE")
         items = item["data"]["items"]
         other = {(x["target_type"], x["target_id"], x["revision"]): x["payload_sha256"]
                      for old in doc["inbox"] if old["assignment"] == item["assignment"]
+                     and old.get("mode", "original") == item.get("mode", "original") and old["expires_at"] > utc()
                      for x in old["data"]["items"][:old.get("accepted_count", 0)]}
         start = item.get("accepted_count", 0)
         end = min(len(items), start + 500)
+        from g3_increment import check_prefix
+        check_prefix(doc, item, start, end)
         for x in items[start:end]:
             previous = other.get((x["target_type"], x["target_id"], x["revision"]))
             require(not previous or previous == x["payload_sha256"], "CONFLICT", "同版不同内容，保留双方待核对")

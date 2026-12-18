@@ -17,7 +17,7 @@ from g2_admin import demo, demo_multi
 from g2_api import create_app
 
 
-def main(multi=False):
+def main(multi=False, suite=None):
     servers = []
     urls = []
     with TemporaryDirectory(prefix="g2-ui-") as temp:
@@ -45,7 +45,7 @@ def main(multi=False):
                 sys.path.insert(0, str(HERE.parents[1] / "tests"))
                 from test_g3_office import sample
                 env["G3_OFFICE_SAMPLE"] = str(sample(base).rename(base / "sample.docx"))
-            subprocess.run(["node", "multi_test.mjs" if multi else "ui_test.mjs"], cwd=HERE,
+            subprocess.run(["node", suite or ("multi_test.mjs" if multi else "ui_test.mjs")], cwd=HERE,
                            check=True, timeout=180, env=env)
         finally:
             for server, thread, sock in servers:
@@ -57,3 +57,7 @@ def main(multi=False):
 if __name__ == "__main__":
     main()
     main(multi=True)
+    main(suite="increment_test.mjs")
+    from g3_model import blender_path
+    if blender_path():
+        main(suite="model_test.mjs")
