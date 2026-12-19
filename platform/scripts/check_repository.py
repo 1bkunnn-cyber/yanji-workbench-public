@@ -51,6 +51,8 @@ def allowed(name: str) -> bool:
             "app/home22.css",
             "app/home22.js",
             "app/index.html",
+            "app/migrate.py",
+            "app/yanji.ico",
             "app/intro06.mp4",
             "app/local.py",
             "app/office_canvas.py",

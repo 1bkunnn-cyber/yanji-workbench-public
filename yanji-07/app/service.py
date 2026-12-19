@@ -115,13 +115,21 @@ async def run_verify06(request: Request):
 @app.get('/')
 def index():
     page=(home/'index.html').read_bytes().replace(b'__LOCAL_KEY14__',local.KEY.encode(),1)
+    page=page.replace(b'</head>',b'<link rel="icon" href="/yanji.ico"></head>',1)
     page=page.replace(b'</head>',b'<link rel="stylesheet" href="evidence04.css"><link rel="stylesheet" href="verify06.css"></head>',1)
     page=page.replace(b'<script>startSession22()',b'<script src="./evidence04.js"></script><script src="./verify06.js"></script><script>startSession22()',1)
     return Response(page,media_type='text/html')
 @app.get('/alive')
 def alive():return dict(id='yanji-07-public',integration=True,storage=hashlib.sha256(str(data.resolve()).lower().encode("utf8")).hexdigest())
+@app.post('/api/settings')
+def desktop_settings():
+    exe=home/'研集 v0.7.exe'
+    if not exe.is_file():return Response(status_code=404)
+    subprocess.Popen([str(exe),'--settings'],cwd=home)
+    return dict(opened=True)
 @app.get('/{name}')
 def asset(name:str):
+    if name=='yanji.ico':return FileResponse(home/name,media_type='image/x-icon')
     if name=='intro06.mp4':return FileResponse(home/name,media_type='video/mp4')
     if name in ('verify06.js','verify06.css','evidence04.js','evidence04.css'):
         return Response((home/name).read_bytes(),media_type='text/css' if name.endswith('.css') else 'text/javascript')
