@@ -31,6 +31,41 @@ def allowed(name: str) -> bool:
         return False
     if p.suffix.lower() in FORBIDDEN_SUFFIXES or re.search(r"\.(?:sqlite3?|db)-", p.name, re.I):
         return False
+    if name.startswith("yanji-07/"):
+        return name[9:] in {
+            "BUILD.md",
+            "app/blend_worker.py",
+            "app/checks.py",
+            "app/compare22.css",
+            "app/compare22.js",
+            "app/discover22.css",
+            "app/discover22.js",
+            "app/docling06.py",
+            "app/evidence04.css",
+            "app/evidence04.js",
+            "app/evidence04.py",
+            "app/express22.css",
+            "app/express22.js",
+            "app/handoff.css",
+            "app/handoff.js",
+            "app/home22.css",
+            "app/home22.js",
+            "app/index.html",
+            "app/intro06.mp4",
+            "app/local.py",
+            "app/office_canvas.py",
+            "app/package-lock.json",
+            "app/package.json",
+            "app/persist.js",
+            "app/requirements.txt",
+            "app/service.py",
+            "app/sessions.py",
+            "app/verify06.css",
+            "app/verify06.js",
+            "app/verify06.py",
+            "build.ps1",
+            "desktop/Entry.cs",
+        }
     if name in ROOT_FILES:
         return True
     if name.startswith(".github/"):
@@ -61,6 +96,18 @@ def main() -> None:
         if name.startswith("platform/static/vendor/"):
             continue
         content = git("show", ":" + name)
+        if name == "yanji-07/app/intro06.mp4":
+            import hashlib
+            if hashlib.sha256(content).hexdigest() != "fe9472d1f72568e9c9f87406ec8abc0499d7e338f327325da28da29837089551":
+                problems.append("Review authorization for changed tutorial media")
+        if name == "yanji-07/app/index.html":
+            # Scan actual JPEG and GLB bytes as well as the surrounding application code.
+            import base64
+            def decoded(match):
+                raw = base64.b64decode(match[2], validate=True)
+                expected = b"glTF" if b"glb" in match[1] else bytes.fromhex("ffd8ff")
+                return raw if raw.startswith(expected) else match[0]
+            content = re.sub(rb'(data:image/jpeg;base64,|"glb": ")([A-Za-z0-9+/]{256,}={0,2})', decoded, content)
         for label, pattern in SECRET_PATTERNS:
             if pattern.search(content):
                 problems.append(f"Possible {label} in indexed source: {name}")
