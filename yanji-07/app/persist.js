@@ -75,3 +75,13 @@ async function startSession22() {
     await flush()
   }
 }
+
+async function openStorage071(btn){
+  btn.disabled=true
+  try{
+    if(!await flushSession22())throw Error('请先解决保存冲突')
+    const res=await fetch('/api/settings',{method:'POST',headers:{'X-Yanji':apiToken14}})
+    if(!res.ok)throw Error('请从安装目录打开「安装与存储」')
+    toast('已打开 Windows 设置窗口。迁移前请关闭旧项目页面。')
+  }catch(e){toast(e.message)}finally{btn.disabled=false}
+}
