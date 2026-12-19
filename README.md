@@ -2,9 +2,11 @@
 
 在图纸上圈出一个细节，写下设计判断，附上原始依据。下一位工程师打开这条记录，就能看到你说的是哪里、为什么这么选，以及哪些条件还需要验证。
 
-**[下载研集 v0.7.1 · Windows x64 安装包](https://github.com/1bkunnn-cyber/yanji-workbench-public/releases/download/0.7.1/Yanji-0.7.1-Windows-x64-Setup.exe)**　｜　[发行说明和文件校验](https://github.com/1bkunnn-cyber/yanji-workbench-public/releases/latest)　｜　[更新记录](CHANGELOG.md)
+**[下载研集 v0.7.1 · Windows x64 安装包](https://github.com/1bkunnn-cyber/yanji-workbench-public/releases/download/0.7.1/Yanji-0.7.1-Windows-x64-Setup.exe)**　｜　[发行说明和文件校验](https://github.com/1bkunnn-cyber/yanji-workbench-public/releases/latest)　｜　[更新记录](docs/releases.md)
 
 适用于 Windows 10 / 11 64 位。安装包约 90 MB，已包含运行环境。直接下载上方的 **.exe** 即可，无需下载源码或安装 Python、Node.js。
+
+> **版本选择**　当前使用 v0.7.1。v0.7.0 已被取代。此前的 v0.5 和 v0.6 系列属于已废弃的探索路线，请勿安装。
 
 ## 用一个设计问题认识研集
 
@@ -58,8 +60,10 @@
 
 ## 开发与反馈
 
-[当前源码](yanji-07/) · [Windows 构建说明](yanji-07/BUILD.md) · [反馈问题](https://github.com/1bkunnn-cyber/yanji-workbench-public/issues)
+[当前源码](src/) · [Windows 构建说明](docs/build.md) · [反馈问题](https://github.com/1bkunnn-cyber/yanji-workbench-public/issues)
 
-`yanji-07/` 是当前系列的源码目录，具体补丁版本以发行页为准。`platform/` 和根目录的旧启动脚本保留用于历史维护。提交问题时请附版本号和复现步骤，避免上传项目数据库、原件或敏感截图。
+主分支只维护当前产品。[前端](src/frontend/) · [本机服务](src/backend/) · [Windows 安装与启动](src/desktop/) · [应用图标和教学视频](src/assets/)
+
+提交问题时请附版本号和复现步骤，避免上传项目数据库、原件或敏感截图。
 
 PDF.js 许可内嵌于软件。Python 和浏览器依赖的许可随安装文件保留。STEP 预览使用 [occt-import-js](https://github.com/kovacsv/occt-import-js) 0.0.23，可按上游说明重建并替换安装目录内 `node_modules/occt-import-js/dist` 的 JS 和 WASM。教学样例和视频仅用于配套演示。
