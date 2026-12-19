@@ -38,4 +38,5 @@ jobs:
       - name: Compile desktop entry
         shell: pwsh
         run: |
-          & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /target:winexe /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /win32icon:src/assets/yanji.ico src/desktop/Entry.cs
+          & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /target:winexe /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /codepage:65001 "/win32icon:$PWD\src\assets\yanji.ico" "$PWD\src\desktop\Entry.cs"
+
