@@ -11,5 +11,5 @@
 *.txt text eol=lf
 *.ps1 text eol=crlf
 *.bat text eol=crlf
-# Preserve upstream distributable bytes and license files as received.
-/platform/static/vendor/** -text
+*.ico binary
+*.mp4 binary
