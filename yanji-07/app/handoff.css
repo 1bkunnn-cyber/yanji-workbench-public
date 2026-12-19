@@ -1,0 +1,11 @@
+.handoff22{max-width:640px}
+.handoff22 label,.handoff22 small{display:block;margin:10px 0}
+.handoff22 textarea,.handoff22 input{width:100%;margin-top:6px}
+.handoff22 .dispatchRow{display:block;width:100%;text-align:left;border-bottom:1px solid #d8e3df;padding:14px 0;overflow-wrap:anywhere}
+.handoff22 [role=status]{color:#93541b}
+.revision07{margin:12px 0;padding:12px;background:#f1f7f5;border-radius:10px}
+.revision07 summary{cursor:pointer;color:#116659;font-weight:600}
+.revision07>div{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.revision07>div p{min-width:0;padding:8px;background:white;border-radius:6px;font-size:13px}
+.revision07>div small{margin:0 0 4px}
+@media(max-width:600px){.revision07>div{grid-template-columns:1fr}}

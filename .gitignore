@@ -50,3 +50,19 @@
 **/*.key
 **/.DS_Store
 **/Thumbs.db
+
+# v0.7 distribution source and authorized in-app learning resources
+!/yanji-07/
+/yanji-07/*
+!/yanji-07/BUILD.md
+!/yanji-07/build.ps1
+!/yanji-07/desktop/
+!/yanji-07/app/
+/yanji-07/app/*
+!/yanji-07/app/*.py
+!/yanji-07/app/*.js
+!/yanji-07/app/*.css
+!/yanji-07/app/index.html
+!/yanji-07/app/intro06.mp4
+!/yanji-07/app/package*.json
+!/yanji-07/app/requirements.txt

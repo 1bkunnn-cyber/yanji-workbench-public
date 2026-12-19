@@ -1,0 +1,10 @@
+{
+  "dependencies": {
+    "fflate": "^0.8.2",
+    "konva": "^9.3.18",
+    "occt-import-js": "^0.0.23",
+    "three": "^0.177.0"
+  },
+  "name": "yanji-public",
+  "private": true
+}

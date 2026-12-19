@@ -1,0 +1,19 @@
+.ex22intro{font-size:12px;color:#637581;margin:4px 0 8px}
+.ex22{background:#f2f8f7;border:1px solid #cde4dd;border-radius:12px;padding:10px 12px;margin:7px 0 10px;color:#1a453e;line-height:1.55}
+.ex22 .ex22bar,.ex22 .ex22tags{display:flex;align-items:center;flex-wrap:wrap;gap:5px;justify-content:space-between}
+.ex22 .ex22tags{justify-content:flex-start;margin:8px 0}
+.ex22 strong{display:block;font-size:13px;margin-top:6px}
+.ex22 #ex22lens,.ex22 button{background:transparent;border:none;padding:3px 6px;width:auto;color:#156456;font-weight:550;font-size:12px;min-height:26px;border-radius:6px;cursor:pointer}
+.ex22 #ex22lens{max-width:80%;padding-left:0}
+.ex22 .ex22tags button{background:#fff;border:1px solid #dae8e5}
+.ex22 button:hover,.ex22 button.chosen{background:#126e60;color:white}
+.ex22 #ex22answer{background:white;min-height:66px;width:100%;font-size:13px;line-height:1.65}
+.ex22 details,.ex22quote{border-top:1px solid #d7e6e2;padding-top:6px;margin-top:6px}
+.ex22 details summary,.ex22 small{font-size:12px;color:#58756e;cursor:pointer}
+.ex22 .ex22tips{font-size:12px;line-height:1.55;color:#714b22;background:#fff8e9;border-left:3px solid #dcb579;padding:5px 8px;margin-top:7px}
+.ex22 .ex22search{margin:6px 0 0}
+.ex22 .ex22search small{cursor:default}
+.ex22 .ex22search button{overflow-wrap:anywhere;max-width:100%}
+.ex22 strong{overflow-wrap:anywhere}
+.ex22review pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;font-family:inherit;line-height:1.7;max-height:20em;overflow:auto;background:white;padding:10px;border-radius:8px;margin:6px 0}
+.ex22review .ex22tags button{text-align:left;white-space:normal;overflow-wrap:anywhere;max-width:100%}
